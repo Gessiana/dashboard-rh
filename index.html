@@ -51,6 +51,20 @@
       'https://unpkg.com/pdfjs-dist@3.11.174/build/pdf.min.js'
     ], function(ok){ window.__resolvePdfjs(ok && typeof pdfjsLib !== 'undefined'); });
   };
+  // Tesseract.js — usado só no módulo "Políticas e Termos" para OCR
+  // best-effort de fichas enviadas como imagem (.png/.jpg/.jpeg). Mesma
+  // estratégia resiliente de CDN em cadeia; nunca bloqueia o restante do
+  // dashboard (só o upload de imagem no módulo verifica
+  // "typeof Tesseract !== 'undefined'" antes de usar, com aviso explícito
+  // de extração aproximada).
+  window.__resolveTesseract = null;
+  window.__tesseractReady = new Promise(r=>{ window.__resolveTesseract = r; });
+  window.__loadTesseractFallbackCDNs = function(){
+    __tryLoadScript([
+      'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js',
+      'https://unpkg.com/tesseract.js@5.1.1/dist/tesseract.min.js'
+    ], function(ok){ window.__resolveTesseract(ok && typeof Tesseract !== 'undefined'); });
+  };
 </script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"
         onload="window.__resolveChart(typeof Chart !== 'undefined');"
@@ -61,6 +75,9 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"
         onload="window.__pdfjsWorkerUrl='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'; window.__resolvePdfjs(typeof pdfjsLib !== 'undefined');"
         onerror="window.__loadPdfjsFallbackCDNs();"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/tesseract.js/5.1.1/tesseract.min.js"
+        onload="window.__resolveTesseract(typeof Tesseract !== 'undefined');"
+        onerror="window.__loadTesseractFallbackCDNs();"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -528,6 +545,16 @@ tbody tr:hover{background:var(--surface-2);}
 .login-wall-signature{font-size:10px;color:#8a99ad;margin-top:20px;text-align:center;}
 .login-wall-title{font-weight:800;font-size:16px;color:var(--ink);text-align:center;letter-spacing:.2px;}
 .login-wall-sub{font-size:11.5px;color:var(--muted);text-align:center;margin-top:6px;}
+.login-wall-box.hidden{display:none;}
+.login-wall-box.area-choice-wide{max-width:460px;}
+.area-choice-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:22px;}
+.area-choice-card{display:flex;flex-direction:column;align-items:center;gap:6px;background:var(--surface-2);border:1px solid var(--border-strong);border-radius:var(--radius-lg);padding:22px 14px;cursor:pointer;transition:transform .12s ease,box-shadow .12s ease,border-color .12s ease;font-family:inherit;}
+.area-choice-card:hover{transform:translateY(-2px);box-shadow:var(--shadow-md);border-color:var(--accent);}
+.area-choice-icon{font-size:30px;line-height:1;}
+.area-choice-label{font-weight:800;font-size:13.5px;color:var(--ink);margin-top:4px;}
+.area-choice-sub{font-size:10.5px;color:var(--muted);}
+@media (max-width:480px){.area-choice-grid{grid-template-columns:1fr;}}
+.topbar-area-badge{display:inline-flex;align-items:center;font-size:11px;font-weight:700;color:var(--accent-dark);background:var(--accent-soft);border:1px solid var(--accent);border-radius:var(--radius-sm);padding:3px 9px;margin-left:8px;}
 .topbar-user-badge{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--ink-secondary);background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius-sm);padding:6px 12px;white-space:nowrap;}
 .topbar-user-badge strong{color:var(--ink);}
 /* Impressão: o overlay de login nunca deve ir para o papel (só é possível
@@ -824,6 +851,49 @@ tbody tr:hover{background:var(--surface-2);}
 .folgas-print-table td{padding:6px 7px;border-bottom:1px solid var(--border);}
 
 /* =========================================================
+   POLÍTICAS E TERMOS — módulo de geração/assinatura de termos e
+   políticas admissionais/mensais. Reaproveita as mesmas classes
+   genéricas .card/.form-row/.form-field/.table-wrap/.op-modal-*
+   já validadas nos demais módulos, sem duplicar CSS.
+   ========================================================= */
+/* Impressão isolada do documento gerado (botão "Imprimir/Salvar em PDF")
+   — mesmo padrão de clone destacado dos demais relatórios: some com o
+   app inteiro e mostra só o conteúdo do documento. */
+#polPrintRoot{display:none;}
+@media print{
+  body.printing-politicas-only > .app{display:none !important;}
+  body.printing-politicas-only #polPrintRoot{display:block !important;padding:28px 28px 46px;max-width:900px;margin:0 auto;}
+}
+.pol-print-header{margin-bottom:18px;border-bottom:2px solid var(--border-strong);padding-bottom:14px;}
+.pol-print-title{font-size:17px;font-weight:800;color:var(--ink);margin-bottom:4px;}
+.pol-print-sub{font-size:11.5px;color:var(--muted);}
+/* white-space:pre-wrap preserva EXATAMENTE os espaços e quebras de linha
+   digitados no texto do documento (essencial para as linhas de assinatura
+   com múltiplas colunas feitas por espaçamento, ex.: "LICENCIADA" e
+   "LICENCIANTE" lado a lado) — sem isso o HTML colapsa os espaços extras
+   e as colunas de assinatura "grudam" uma na outra. Combinado com
+   text-align:justify, apenas as linhas que quebram naturalmente por
+   limite de largura são justificadas; linhas com quebra manual (títulos,
+   cláusulas curtas, linhas de assinatura) NÃO são esticadas — é o
+   comportamento padrão do CSS para quebras forçadas, então os dois
+   objetivos (justificar parágrafos longos + preservar linhas curtas)
+   funcionam ao mesmo tempo sem conflito. */
+.pol-print-corpo{font-size:12.5px;line-height:1.6;white-space:pre-wrap;text-align:justify;}
+.pol-print-assinatura-img{margin-top:22px;}
+.pol-print-assinatura-img img{max-width:320px;max-height:110px;border-bottom:1px solid var(--border-strong);}
+/* Rodapé próprio, fixo na página impressa (o Chrome repete elementos
+   "position:fixed" em toda página impressa) — identifica o documento sem
+   depender do cabeçalho/rodapé padrão do navegador (que mostra a data, o
+   caminho do arquivo local e a numeração de página). Para remover
+   completamente a data/caminho do arquivo do navegador e manter só este
+   rodapé, desmarque "Cabeçalhos e rodapés" em "Mais configurações" na
+   caixa de impressão do navegador — essa opção é tudo-ou-nada no Chrome,
+   então desmarcá-la também remove a numeração automática de página do
+   navegador (o Chrome não permite à página controlar a numeração de
+   página por CSS). */
+.pol-print-footer{position:fixed;bottom:10px;left:28px;right:28px;text-align:center;font-size:9px;color:var(--muted);border-top:1px solid var(--border);padding-top:5px;}
+
+/* =========================================================
    ONE-PAGER EXECUTIVO — modal de pré-visualização + impressão isolada
    ========================================================= */
 .op-modal-overlay{position:fixed;inset:0;background:rgba(15,23,42,0.55);display:flex;align-items:center;justify-content:center;z-index:9999;padding:24px;}
@@ -1006,9 +1076,29 @@ tbody tr:hover{background:var(--surface-2);}
      nativo do sessionStorage), sobrevive a um F5 na mesma aba.
      ===================================================================== -->
 <div class="login-wall-overlay" id="loginWallOverlay">
-  <div class="login-wall-box">
+  <!-- TELA 1: SELEÇÃO DE ÁREA — exibida antes do formulário de login. -->
+  <div class="login-wall-box area-choice-wide" id="areaChoiceBox">
     <div class="login-wall-title">Grupo Brasmetal</div>
     <div class="login-wall-sub">Plataforma de Gestão de RH &amp; People Analytics</div>
+    <div class="login-wall-sub" style="margin-top:10px;">Selecione o ambiente desejado para continuar</div>
+    <div class="area-choice-grid">
+      <button class="area-choice-card" id="btnAreaDP" type="button">
+        <span class="area-choice-icon">🏢</span>
+        <span class="area-choice-label">Área do DP</span>
+        <span class="area-choice-sub">Departamento Pessoal</span>
+      </button>
+      <button class="area-choice-card" id="btnAreaRH" type="button">
+        <span class="area-choice-icon">👥</span>
+        <span class="area-choice-label">Área do RH</span>
+        <span class="area-choice-sub">Recursos Humanos</span>
+      </button>
+    </div>
+  </div>
+  <!-- TELA 2: LOGIN — exibida após escolher a área (botão "← Trocar área"
+       retorna à Tela 1 sem perder o fundo/assinatura do overlay). -->
+  <div class="login-wall-box hidden" id="loginFormBox">
+    <div class="login-wall-title">Grupo Brasmetal</div>
+    <div class="login-wall-sub" id="loginAreaHeading">Acesso: Área do DP</div>
     <div class="form-field" style="margin:20px 0 12px;">
       <label>ID / Login</label>
       <input type="text" id="loginUsuario" autocomplete="off" placeholder="Digite seu ID (ex: 0, 01, 02)" style="width:100%;">
@@ -1020,6 +1110,7 @@ tbody tr:hover{background:var(--surface-2);}
     </div>
     <button class="btn btn-primary" style="width:100%;" id="btnLoginGlobalEntrar" type="button">Entrar no Sistema</button>
     <div class="hint" id="loginGlobalErro" style="display:none;margin-top:14px;color:var(--critical);text-align:center;"></div>
+    <button class="btn btn-ghost btn-sm" id="btnTrocarArea" type="button" style="width:100%;margin-top:14px;">← Trocar área</button>
   </div>
   <div class="login-wall-signature">Made by Gessiana Carlesso</div>
 </div>
@@ -1033,8 +1124,7 @@ tbody tr:hover{background:var(--surface-2);}
       <div class="brand-sub">People Analytics &amp; Gestão de RH</div>
     </div>
     <nav class="nav nav-tabs tabs-header" id="tabsNav">
-      <button class="nav-item nav-tab-btn active" data-tab="overview"><span class="ico">📊</span><span class="lbl">Visão Geral &amp; KPIs</span></button>
-      <button class="nav-item nav-tab-btn" data-tab="analytics"><span class="ico">👥</span><span class="lbl">People Analytics</span></button>
+      <button class="nav-item nav-tab-btn active" data-tab="overview"><span class="ico">📊</span><span class="lbl">KPIs &amp; People Analytics</span></button>
       <button class="nav-item nav-tab-btn" data-tab="birthdays"><span class="ico">🎂</span><span class="lbl">Aniversariantes</span></button>
       <button class="nav-item nav-tab-btn" data-tab="kanban"><span class="ico">📋</span><span class="lbl">Rotinas &amp; Tarefas</span></button>
       <button class="nav-item nav-tab-btn" data-tab="ninebox"><span class="ico">🎯</span><span class="lbl">Matriz 9Box</span></button>
@@ -1045,6 +1135,7 @@ tbody tr:hover{background:var(--surface-2);}
       <button class="nav-item nav-tab-btn" data-tab="tools"><span class="ico">🛠️</span><span class="lbl">Calculadoras &amp; Geradores</span></button>
       <button class="nav-item nav-tab-btn" data-tab="recrutamento"><span class="ico">🎯</span><span class="lbl">R&amp;S / Vagas</span></button>
       <button class="nav-item nav-tab-btn" data-tab="emprestimos"><span class="ico">💳</span><span class="lbl">Empréstimos</span></button>
+      <button class="nav-item nav-tab-btn" data-tab="politicas-termos"><span class="ico">📜</span><span class="lbl">Políticas e Termos</span></button>
     </nav>
   </header>
 
@@ -1054,7 +1145,8 @@ tbody tr:hover{background:var(--surface-2);}
       <div class="topbar-row">
         <div class="topbar-heading">Painel de Controle</div>
         <div class="topbar-actions">
-          <div class="topbar-user-badge no-print" id="topbarUserBadge">👤 <strong id="topbarUserNome">—</strong> | <span id="topbarUserCargo">—</span></div>
+          <div class="topbar-user-badge no-print" id="topbarUserBadge">👤 <strong id="topbarUserNome">—</strong> | <span id="topbarUserCargo">—</span><span class="topbar-area-badge" id="topbarAreaBadge">Área do DP</span></div>
+          <button class="btn btn-ghost no-print" id="btnAlternarArea" type="button" title="Alternar entre Área do DP e Área do RH" style="display:none;">🔁 Área do RH</button>
           <button class="btn btn-ghost no-print" id="btnAuditoriaLogs" type="button" title="Rastreabilidade de Movimentações Gerenciais" style="display:none;">🕸️</button>
           <button class="btn" id="btnToggleSource" title="Fonte de Dados">🔄</button>
           <button class="btn btn-ghost" id="btnToggleTheme" type="button" title="Modo Escuro">🌙</button>
@@ -1145,12 +1237,12 @@ tbody tr:hover{background:var(--surface-2);}
       <section class="tab-panel active" id="tab-overview">
         <div class="panel-header">
           <div>
-            <div class="panel-title">Visão Geral &amp; KPIs Executivos</div>
-            <div class="panel-sub">Indicadores estratégicos consolidados conforme filtros aplicados.</div>
+            <div class="panel-title">📊 KPIs &amp; People Analytics</div>
+            <div class="panel-sub">Indicadores estratégicos consolidados, headcount, turnover, transferências, admissões/desligamentos e folha salarial — conforme filtros aplicados.</div>
           </div>
         </div>
 
-        <div class="grid grid-4" id="ov-kpis"></div>
+        <div class="grid grid-3" id="overview-kpis"></div>
 
         <div class="grid grid-2 section-gap">
           <div class="card">
@@ -1174,42 +1266,15 @@ tbody tr:hover{background:var(--surface-2);}
           </div>
         </div>
 
-        <div class="card section-gap">
-          <h3>Tendência de Turnover Real (últimos 12 meses)</h3>
-          <div class="chart-box"><canvas id="chartTurnoverTrend"></canvas></div>
-        </div>
-
-        <div class="card section-gap">
-          <h3>🎂 Aniversariantes do Mês (resumo)</h3>
-          <div id="ov-bday-mini" class="bday-grid"></div>
-        </div>
-      </section>
-
-      <!-- ---------- TAB 2: PEOPLE ANALYTICS ---------- -->
-      <section class="tab-panel" id="tab-analytics">
-        <div class="panel-header">
-          <div>
-            <div class="panel-title">People Analytics</div>
-            <div class="panel-sub">Headcount, turnover, transferências, admissões/desligamentos e folha salarial.</div>
-          </div>
-        </div>
-
-        <div class="grid grid-4" id="an-kpis"></div>
-
         <div class="grid grid-2 section-gap">
           <div class="card">
-            <h3>Headcount Ativo por Unidade de Alocação</h3>
-            <div class="chart-box"><canvas id="chartHeadcountUnidade"></canvas></div>
+            <h3>Tendência de Turnover Real (últimos 12 meses)</h3>
+            <div class="chart-box"><canvas id="chartTurnoverTrend"></canvas></div>
           </div>
           <div class="card">
             <h3>Taxa de Turnover Real por Unidade (12 meses)</h3>
             <div class="chart-box"><canvas id="chartTurnoverUnidade"></canvas></div>
           </div>
-        </div>
-
-        <div class="card section-gap">
-          <h3>Admissões x Desligamentos por Mês</h3>
-          <div class="chart-box"><canvas id="chartAdmDesligAnalytics"></canvas></div>
         </div>
 
         <div class="card section-gap">
@@ -1321,6 +1386,11 @@ tbody tr:hover{background:var(--surface-2);}
               <tbody id="equipTbody"></tbody>
             </table>
           </div>
+        </div>
+
+        <div class="card section-gap">
+          <h3>🎂 Aniversariantes do Mês (resumo)</h3>
+          <div id="ov-bday-mini" class="bday-grid"></div>
         </div>
       </section>
 
@@ -2810,6 +2880,261 @@ tbody tr:hover{background:var(--surface-2);}
         </div>
       </section>
 
+      <section class="tab-panel" id="tab-politicas-termos">
+        <div class="panel-header">
+          <div>
+            <div class="panel-title">📜 Políticas e Termos</div>
+            <div class="panel-sub">Preenchimento automático e preparação para assinatura de termos e políticas admissionais/mensais — a partir do colaborador cadastrado ou do upload da Ficha de Registro de Empregado.</div>
+          </div>
+        </div>
+
+        <!-- CARD: DADOS DA EMPREGADORA — config editável por Empresa, usada para
+             preencher {{EMPRESA_NOME}}/{{EMPRESA_CNPJ}}/{{EMPRESA_ENDERECO}}/
+             representante legal em todos os documentos. Somente localStorage
+             (dado de configuração, não operacional). -->
+        <div class="card section-gap">
+          <h3>🏢 Dados da Empregadora</h3>
+          <div class="hint" style="margin-bottom:10px;">Confira e complete estes dados antes de gerar qualquer documento — eles preenchem automaticamente a qualificação da empresa nos termos. Nenhum dado de CNPJ é presumido pelo sistema; preencha apenas o que for verificado.</div>
+          <div class="form-row">
+            <div class="form-field">
+              <label>Empresa</label>
+              <select id="polEmpresaConfigSelect" style="min-width:220px;"></select>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-field">
+              <label>Razão Social</label>
+              <input type="text" id="polEmpNome" placeholder="Ex.: BRAVIX SERVIÇOS TECNICOS LTDA">
+            </div>
+            <div class="form-field">
+              <label>CNPJ</label>
+              <input type="text" id="polEmpCnpj" placeholder="00.000.000/0001-00">
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-field" style="flex:2;min-width:320px;">
+              <label>Endereço</label>
+              <input type="text" id="polEmpEndereco" placeholder="Endereço completo da sede">
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-field">
+              <label>Representante Legal</label>
+              <input type="text" id="polEmpRepresentante" placeholder="Nome completo">
+            </div>
+            <div class="form-field">
+              <label>RG do Representante</label>
+              <input type="text" id="polEmpRepresentanteRg">
+            </div>
+            <div class="form-field">
+              <label>CPF do Representante</label>
+              <input type="text" id="polEmpRepresentanteCpf">
+            </div>
+          </div>
+          <button class="btn btn-primary no-print" id="btnPolSalvarEmpregadora" type="button">💾 Salvar Dados da Empregadora</button>
+        </div>
+
+        <!-- CARD: IMPORTAR FICHA DE REGISTRO — upload + extração automática +
+             formulário de revisão (NUNCA usa o extraído sem revisão humana). -->
+        <div class="card section-gap">
+          <h3>📤 Importar Ficha de Registro de Empregado</h3>
+          <div class="hint" style="margin-bottom:10px;">Envie a Ficha de Registro (.pdf, .png, .jpg, .jpeg, .txt, .csv ou .json). Os dados serão extraídos automaticamente e exibidos abaixo para conferência — revise e corrija antes de usar em qualquer documento.</div>
+          <div class="form-row" style="align-items:center;">
+            <div class="form-field">
+              <label>Arquivo da Ficha</label>
+              <input type="file" id="polFichaArquivo" accept=".pdf,.png,.jpg,.jpeg,.txt,.csv,.json">
+            </div>
+          </div>
+          <div class="hint" id="polFichaStatus"></div>
+
+          <div id="polExtAreaRevisao" class="hidden" style="margin-top:14px;border-top:1px solid var(--border);padding-top:14px;">
+            <div class="hint" id="polExtAviso" style="color:var(--warning,#b45309);font-weight:600;margin-bottom:8px;"></div>
+            <div class="form-row">
+              <div class="form-field" style="flex:2;min-width:260px;">
+                <label>Nome Completo</label>
+                <input type="text" id="polExtNome">
+              </div>
+              <div class="form-field">
+                <label>CPF</label>
+                <input type="text" id="polExtCpf">
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-field">
+                <label>RG / Cédula de Identidade</label>
+                <input type="text" id="polExtRg">
+              </div>
+              <div class="form-field">
+                <label>Órgão/UF Emissor</label>
+                <input type="text" id="polExtRgOrgao">
+              </div>
+              <div class="form-field">
+                <label>Data de Emissão (RG)</label>
+                <input type="text" id="polExtRgData" placeholder="dd/mm/aaaa">
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-field">
+                <label>CTPS</label>
+                <input type="text" id="polExtCtps">
+              </div>
+              <div class="form-field">
+                <label>Série</label>
+                <input type="text" id="polExtCtpsSerie">
+              </div>
+              <div class="form-field">
+                <label>Data de Nascimento</label>
+                <input type="text" id="polExtNascimento" placeholder="dd/mm/aaaa">
+              </div>
+              <div class="form-field">
+                <label>Estado Civil</label>
+                <input type="text" id="polExtEstadoCivil">
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-field" style="flex:2;min-width:320px;">
+                <label>Endereço Completo</label>
+                <input type="text" id="polExtEndereco">
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-field">
+                <label>Data de Admissão</label>
+                <input type="text" id="polExtAdmissao" placeholder="dd/mm/aaaa">
+              </div>
+              <div class="form-field">
+                <label>Cargo/Função</label>
+                <input type="text" id="polExtCargo">
+              </div>
+              <div class="form-field">
+                <label>Salário</label>
+                <input type="text" id="polExtSalario">
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-field" style="flex:2;min-width:260px;">
+                <label>Empregador</label>
+                <input type="text" id="polExtEmpregadorNome">
+              </div>
+              <div class="form-field">
+                <label>CNPJ do Empregador</label>
+                <input type="text" id="polExtEmpregadorCnpj">
+              </div>
+            </div>
+            <button class="btn btn-primary no-print" id="btnPolUsarDadosExtraidos" type="button">✅ Usar Estes Dados</button>
+          </div>
+        </div>
+
+        <!-- CARD: SELEÇÃO — Colaborador + Documento + Mês de Referência -->
+        <div class="card section-gap">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;flex-wrap:wrap;gap:8px;">
+            <h3 style="margin-bottom:0;">🧾 Gerador de Documento</h3>
+            <button class="btn btn-sm btn-ghost no-print" id="btnPolLimparSelecao" type="button">🧹 Limpar Colaborador/Documento</button>
+          </div>
+          <div class="form-row">
+            <div class="form-field" style="flex:2;min-width:260px;">
+              <label>Colaborador</label>
+              <select id="polColaboradorSelect"></select>
+            </div>
+            <div class="form-field" style="flex:2;min-width:280px;">
+              <label>Política / Termo</label>
+              <select id="polDocumentoSelect"></select>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-field">
+              <label>Mês de Referência</label>
+              <input type="month" id="polMesReferencia">
+            </div>
+            <div class="form-field">
+              <label>Cidade/UF (local de assinatura)</label>
+              <input type="text" id="polCidadeUf" placeholder="Ex.: GUARAPARI, ES">
+            </div>
+          </div>
+          <div id="polCamposExtrasHost" class="form-row hidden"></div>
+
+          <div class="card" id="polEpiItensCard" style="margin-top:4px;background:var(--surface-2, #f8fafc);">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:8px;">
+              <h3 style="margin-bottom:0;">Itens de EPI</h3>
+              <button class="btn btn-sm btn-outline no-print" id="btnPolEpiAddLinha" type="button">➕ Adicionar EPI</button>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Descrição do EPI</th><th>CA</th><th>Entrega</th><th>Devolução</th><th></th></tr></thead>
+                <tbody id="polEpiItensTbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- CARD: PREVIEW / EDIÇÃO DO TEXTO + ASSINATURA + AÇÕES -->
+        <div class="card section-gap" id="polPreviewCard">
+          <h3>📄 Texto do Documento (editável antes de gerar/imprimir)</h3>
+          <textarea id="polPreviewTexto" rows="16" style="width:100%;font-family:inherit;font-size:13px;line-height:1.5;padding:12px;border-radius:8px;border:1px solid var(--border);"></textarea>
+          <div class="hint" style="margin-top:8px;">A assinatura é coletada fisicamente no documento impresso (linha de assinatura já incluída no texto acima).</div>
+
+          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px;">
+            <button class="btn btn-primary no-print" id="btnPolGerarDocumento" type="button">🔄 Gerar/Atualizar Documento</button>
+            <button class="btn btn-outline no-print" id="btnPolRegistrarAssinatura" type="button">✅ Registrar Assinatura/Marcar como Assinado</button>
+            <button class="btn btn-outline no-print" id="btnPolImprimir" type="button">🖨️ Imprimir/Salvar em PDF</button>
+            <button class="btn btn-ghost no-print" id="btnPolCopiarTexto" type="button">📋 Copiar Texto</button>
+          </div>
+        </div>
+
+        <!-- CARD: CATÁLOGO DE POLÍTICAS E TERMOS -->
+        <div class="card section-gap">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:8px;">
+            <h3 style="margin-bottom:0;">📚 Catálogo de Políticas e Termos</h3>
+            <button class="btn btn-sm btn-primary no-print" id="btnPolNovoTemplate" type="button">➕ Novo Modelo</button>
+          </div>
+          <div class="table-wrap" style="max-height:320px;">
+            <table>
+              <thead><tr><th>Categoria</th><th>Título</th><th>Origem</th><th style="width:230px;">Ações</th></tr></thead>
+              <tbody id="polCatalogoTbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- CARD: CONTROLE MENSAL DE EMISSÕES -->
+        <div class="card section-gap">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:8px;">
+            <h3 style="margin-bottom:0;">📊 Controle Mensal de Termos e Políticas</h3>
+            <div class="hint" id="polControleCountInfo"></div>
+          </div>
+          <div class="form-row" style="margin-bottom:0;align-items:flex-end;">
+            <div class="form-field">
+              <label>Mês de Referência</label>
+              <input type="month" id="polFiltroMesReferencia">
+            </div>
+            <div class="form-field">
+              <label>Colaborador</label>
+              <input type="text" id="polFiltroColaborador" placeholder="Buscar por nome...">
+            </div>
+            <div class="form-field">
+              <label>Documento</label>
+              <select id="polFiltroDocumento"></select>
+            </div>
+            <div class="form-field">
+              <label>Status</label>
+              <select id="polFiltroStatus">
+                <option value="todos">Todos</option>
+                <option value="gerado">🟡 Gerado / Aguardando Assinatura</option>
+                <option value="assinado">🟢 Assinado</option>
+                <option value="impresso">🔵 Impresso</option>
+              </select>
+            </div>
+          </div>
+          <div class="table-wrap section-gap" style="max-height:480px;">
+            <table>
+              <thead><tr>
+                <th>Colaborador</th><th>Documento</th><th>Mês de Referência</th><th>Status</th><th>Assinado em</th><th style="width:150px;">Ações</th>
+              </tr></thead>
+              <tbody id="polControleTbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
       <!-- MODAL: NOVO / EDITAR EMPRÉSTIMO + CRONOGRAMA DE PARCELAS (mesma
            estrutura/CSS dos demais modais: .op-modal-overlay/.op-modal/.op-modal-header). -->
       <div class="op-modal-overlay hidden" id="empModalOverlay">
@@ -3076,6 +3401,40 @@ tbody tr:hover{background:var(--surface-2);}
 <div id="folgasPrintRoot"></div>
 <div id="surveyPlanPrintRoot"></div>
 
+<!-- Modal "Novo/Editar Modelo de Política ou Termo" — Políticas e Termos
+     (reaproveita a mesma estrutura/CSS dos demais modais:
+     .op-modal-overlay/.op-modal/.op-modal-header). -->
+<div class="op-modal-overlay hidden" id="polTplModalOverlay">
+  <div class="op-modal" style="max-width:760px;">
+    <div class="op-modal-header">
+      <div class="op-modal-title">📝 Novo / Editar Modelo</div>
+      <div style="display:flex;gap:8px;">
+        <button class="btn btn-ghost btn-sm" id="btnPolTplFechar" type="button">✕ Fechar</button>
+      </div>
+    </div>
+    <div class="op-modal-body">
+      <input type="hidden" id="polTplModalId">
+      <div class="form-row">
+        <div class="form-field" style="flex:2;min-width:300px;">
+          <label>Título do Documento</label>
+          <input type="text" id="polTplModalTitulo">
+        </div>
+        <div class="form-field">
+          <label>Categoria</label>
+          <input type="text" id="polTplModalCategoria" placeholder="Ex.: Benefícios, EPI, Onboarding...">
+        </div>
+      </div>
+      <div class="hint" style="margin-bottom:6px;">Use <code>{{PLACEHOLDER}}</code> para campos preenchidos automaticamente (ex.: <code>{{COLABORADOR_NOME}}</code>, <code>{{EMPRESA_NOME}}</code>, <code>{{CIDADE_UF}}</code>, <code>{{DATA_EXTENSO}}</code>).</div>
+      <div class="form-field">
+        <label>Corpo do Documento</label>
+        <textarea id="polTplModalCorpo" rows="16" style="width:100%;font-family:inherit;font-size:13px;line-height:1.5;padding:12px;border-radius:8px;border:1px solid var(--border);"></textarea>
+      </div>
+      <button class="btn btn-primary" id="btnPolTplSalvar" type="button" style="margin-top:10px;">💾 Salvar Modelo</button>
+    </div>
+  </div>
+</div>
+<div id="polPrintRoot"></div>
+
 <!-- Modal "Relatório de Rastreabilidade/Auditoria (🕸️)" — acesso exclusivo
      Gessiana/Riccardo (nível TODAS), verificado em abrirModalAuditoria().
      Reaproveita a mesma estrutura/CSS dos demais modais:
@@ -3231,43 +3590,58 @@ function configureChartDefaults(){
 const SISTEMA_USUARIOS = {
   '0':  { id:'0',  nome:'Gessiana Carlesso', cargo:'Gestão Mestre / RH', senha:'1987', nivel:'TODAS' },
   '01': { id:'01', nome:'Riccardo Mocelin',  cargo:'Diretoria',          senha:'1111', nivel:'TODAS' },
-  '02': { id:'02', nome:'Livia Fantinato',   cargo:'Admin / DP',         senha:'2222', nivel:'RESTRITO_DP' }
+  '02': { id:'02', nome:'Livia Fantinato',   cargo:'Admin / DP',         senha:'2222', nivel:'SOMENTE_DP' }
 };
-/* RESTRITO_DP (Lívia): whitelist explícita das abas liberadas — qualquer
-   aba fora desta lista fica oculta do menu/DOM, por padrão restritivo
-   (inclui as 4 do bloqueio absoluto pedido — 9Box, Pesquisa Interna/eNPS,
-   PDI & Onboarding — e também Analytics/Kanban, que não constavam da lista
-   de liberadas). O botão de Auditoria (🕸️) é tratado à parte, nunca
-   incluído aqui. */
-const ABAS_LIBERADAS_RESTRITO_DP = ['overview','birthdays','vencimentos-legais','ferias-folgas','recrutamento','tools','emprestimos'];
+/* Duas Áreas fixas no sistema, cada uma com seu próprio conjunto de abas
+   — a aba exibida no menu depende da ÁREA ATIVA (areaAtual), não do
+   nível do usuário. O nível (TODAS x SOMENTE_DP) só decide: (1) quais
+   áreas o usuário pode selecionar/alternar no login — SOMENTE_DP (Lívia)
+   nunca acessa a Área do RH; (2) se os botões "Alternar Área" e
+   Logs/Rastreabilidade (🕸️) existem no DOM (só para nível TODAS). */
+const ABAS_AREA_DP = ['birthdays','vencimentos-legais','ferias-folgas','tools','emprestimos','politicas-termos'];
+const ABAS_AREA_RH = ['overview','kanban','ninebox','survey','pdi-onboarding','recrutamento'];
+function abasDaArea(area){ return area === 'RH' ? ABAS_AREA_RH : ABAS_AREA_DP; }
+function primeiraAbaDaArea(area){ return abasDaArea(area)[0]; }
+
 const LOGIN_SESSION_KEY = 'hr_login_sessao_v1';
 let usuarioLogado = null;
+let areaAtual = 'DP';
+// Área escolhida na TELA DE SELEÇÃO, antes do login (sem usuário ainda
+// autenticado) — guia qual card de login aparece e é validada contra o
+// nível do usuário dentro de tentarLoginGlobal().
+let areaSelecionadaLogin = null;
 
 function usuarioTemAcessoAba(tab){
   if(!usuarioLogado) return false;
-  if(usuarioLogado.nivel === 'TODAS') return true;
-  return ABAS_LIBERADAS_RESTRITO_DP.includes(tab);
+  return abasDaArea(areaAtual).includes(tab);
 }
 function usuarioNomeParaId(id){ const u = SISTEMA_USUARIOS[String(id||'').trim()]; return u ? u.nome : ''; }
 function atualizarLoginGlobalDisplay(){
   const nome = usuarioNomeParaId($('loginUsuario').value);
   $('loginUsuarioNomeDisplay').textContent = nome ? ('Colaborador: '+nome) : '';
 }
-function salvarSessaoLogin(usuario){
-  try{ sessionStorage.setItem(LOGIN_SESSION_KEY, JSON.stringify({id:usuario.id})); }catch(e){}
+function salvarSessaoLogin(usuario, area){
+  try{ sessionStorage.setItem(LOGIN_SESSION_KEY, JSON.stringify({id:usuario.id, area})); }catch(e){}
 }
 function lerSessaoLogin(){
   try{
     const raw = sessionStorage.getItem(LOGIN_SESSION_KEY);
     if(!raw) return null;
     const dados = JSON.parse(raw);
-    return SISTEMA_USUARIOS[dados.id] || null;
+    const usuario = SISTEMA_USUARIOS[dados.id];
+    if(!usuario) return null;
+    // Nunca confia cegamente na área gravada: um perfil SOMENTE_DP só
+    // pode restaurar a Área do DP, mesmo que o sessionStorage tenha sido
+    // adulterado manualmente (ex.: via console do navegador).
+    const area = (usuario.nivel === 'TODAS' && dados.area === 'RH') ? 'RH' : 'DP';
+    return {usuario, area};
   }catch(e){ return null; }
 }
 function limparSessaoLogin(){ try{ sessionStorage.removeItem(LOGIN_SESSION_KEY); }catch(e){} }
 
-function revelarAppAutenticado(usuario){
+function revelarAppAutenticado(usuario, area){
   usuarioLogado = usuario;
+  areaAtual = (usuario.nivel === 'TODAS' && area === 'RH') ? 'RH' : 'DP';
   $('loginWallOverlay').classList.add('hidden');
   $('appRoot').style.display = '';
   $('topbarUserNome').textContent = usuario.nome;
@@ -3280,17 +3654,27 @@ function tentarLoginGlobal(){
   const senha = $('senhaUsuario').value;
   const usuario = SISTEMA_USUARIOS[id];
   const erroEl = $('loginGlobalErro');
+  const areaTentativa = areaSelecionadaLogin || 'DP';
   if(usuario && senha === usuario.senha){
+    if(areaTentativa === 'RH' && usuario.nivel !== 'TODAS'){
+      // Bloqueio Total da Área do RH para perfis SOMENTE_DP — mesmo com
+      // senha correta, o login é negado e a tela volta para o card da
+      // Área do DP, a única permitida para este perfil.
+      alert('Acesso Negado: Seu perfil possui permissão exclusiva para a Área do DP.');
+      $('senhaUsuario').value = '';
+      selecionarAreaLogin('DP');
+      return;
+    }
     erroEl.style.display = 'none';
-    salvarSessaoLogin(usuario);
-    revelarAppAutenticado(usuario);
+    salvarSessaoLogin(usuario, areaTentativa);
     // Limpa os campos por segurança, para não deixar credenciais residuais
     // visíveis/preenchidas no DOM depois de liberar o acesso.
     $('loginUsuario').value = '';
     $('senhaUsuario').value = '';
     $('loginUsuarioNomeDisplay').textContent = '';
-    registrarLogAuditoria('Login no sistema');
-    if(typeof switchTab === 'function') switchTab(activeTab || 'overview');
+    registrarLogAuditoria('Login no sistema — Área do '+areaTentativa);
+    revelarAppAutenticado(usuario, areaTentativa);
+    if(typeof switchTab === 'function') switchTab(primeiraAbaDaArea(areaAtual));
   } else {
     erroEl.textContent = 'Acesso negado.';
     erroEl.style.display = 'block';
@@ -3302,13 +3686,17 @@ function logoutGlobal(){
   if(usuarioLogado) registrarLogAuditoria('Logout do sistema');
   limparSessaoLogin();
   // Recarrega a página: forma mais simples e confiável de zerar 100% do
-  // estado em memória (usuarioLogado, abas visíveis, gráficos, etc.) e
-  // voltar à tela de login limpa, sem resíduo de dados na tela.
+  // estado em memória (usuarioLogado, área ativa, abas visíveis, gráficos,
+  // etc.) e voltar à tela de seleção de área/login limpa, sem resíduo de
+  // dados na tela.
   location.reload();
 }
 
 /* Aplica a Matriz de Permissões: mostra/oculta os botões de aba do menu
-   (nav-item) e o botão de Auditoria conforme o nível do usuário logado.
+   (nav-item) conforme a ÁREA ATIVA (não o nível), atualiza o indicador de
+   área no cabeçalho, e REMOVE do DOM (não apenas oculta) os botões de
+   Alternar Área e Logs/Rastreabilidade para quem não é nível TODAS — para
+   a Lívia eles nunca existem na página, nem para inspeção via DevTools.
    Um botão oculto (display:none) não existe apenas visualmente — não fica
    clicável nem focável — mas o guard em switchTab() cobre também qualquer
    tentativa de acesso fora do clique no menu. */
@@ -3317,8 +3705,50 @@ function aplicarPermissoesUsuario(usuario){
     const tab = btn.dataset.tab;
     btn.style.display = usuarioTemAcessoAba(tab) ? '' : 'none';
   });
+  const badgeArea = $('topbarAreaBadge');
+  if(badgeArea) badgeArea.textContent = areaAtual === 'RH' ? 'Área do RH' : 'Área do DP';
   const btnLogs = $('btnAuditoriaLogs');
-  if(btnLogs) btnLogs.style.display = (usuario.nivel === 'TODAS') ? '' : 'none';
+  const btnAlternar = $('btnAlternarArea');
+  if(usuario.nivel === 'TODAS'){
+    if(btnLogs) btnLogs.style.display = '';
+    if(btnAlternar){ btnAlternar.style.display = ''; btnAlternar.textContent = areaAtual==='RH' ? '🔁 Área do DP' : '🔁 Área do RH'; }
+  } else {
+    if(btnLogs) btnLogs.remove();
+    if(btnAlternar) btnAlternar.remove();
+  }
+}
+
+/* Alterna a Área (DP ⇄ RH) — só chamada para nível TODAS (o botão nem
+   existe no DOM para SOMENTE_DP, ver acima); guarda de segurança redundante
+   caso seja invocada por outra via (ex.: console). Sempre pousa na
+   primeira aba da nova área, já que a aba anterior pode não existir nela. */
+function alternarArea(){
+  if(!usuarioLogado || usuarioLogado.nivel !== 'TODAS') return;
+  areaAtual = areaAtual === 'RH' ? 'DP' : 'RH';
+  salvarSessaoLogin(usuarioLogado, areaAtual);
+  registrarLogAuditoria('Alternou para a Área do '+areaAtual);
+  aplicarPermissoesUsuario(usuarioLogado);
+  switchTab(primeiraAbaDaArea(areaAtual));
+}
+
+/* ------------------------------------------------------------------
+   TELA DE SELEÇÃO DE ÁREA (antes do login) — dois blocos grandes (🏢
+   Área do DP / 👥 Área do RH); ao escolher, troca para o card de login
+   indicando a área selecionada, com opção de voltar ("← Trocar área").
+   ------------------------------------------------------------------ */
+function selecionarAreaLogin(area){
+  areaSelecionadaLogin = area;
+  $('areaChoiceBox').classList.add('hidden');
+  $('loginFormBox').classList.remove('hidden');
+  $('loginAreaHeading').textContent = 'Acesso: Área do '+area;
+  $('loginGlobalErro').style.display = 'none';
+  $('loginUsuario').value = ''; $('senhaUsuario').value = ''; $('loginUsuarioNomeDisplay').textContent = '';
+  $('loginUsuario').focus();
+}
+function voltarEscolhaArea(){
+  areaSelecionadaLogin = null;
+  $('loginFormBox').classList.add('hidden');
+  $('areaChoiceBox').classList.remove('hidden');
 }
 
 /* =====================================================================
@@ -3380,7 +3810,13 @@ function limparLogsAuditoria(){
    permanece como está — nenhum flash do conteúdo do Dashboard ocorre. */
 (function inicializarLoginGlobal(){
   const sessao = lerSessaoLogin();
-  if(sessao) revelarAppAutenticado(sessao);
+  // Não chama switchTab()/renderTab() aqui de propósito: isso tocaria a
+  // variável "activeTab" (declarada mais abaixo como "let") antes de sua
+  // inicialização, o que lança ReferenceError (temporal dead zone), já
+  // que esta IIFE roda imediatamente ao parsear o script. A aba correta
+  // para a área restaurada é garantida depois, em afterDataLoaded(), que
+  // já roda bem depois de "let activeTab" ser inicializado.
+  if(sessao) revelarAppAutenticado(sessao.usuario, sessao.area);
 })();
 
 /* =====================================================================
@@ -3752,6 +4188,14 @@ function afterDataLoaded(){
   refreshEmployeeSelects();
   buildPdiCargoOptions();
   populateQuickMsgCargoSelect();
+  // Garante que a aba ativa pertence à área da sessão restaurada (ex.:
+  // um F5 da Lívia não pode deixar "overview" — padrão da Área do RH —
+  // marcada como ativa, já que essa aba não existe na Área do DP).
+  if(usuarioLogado && !abasDaArea(areaAtual).includes(activeTab)){
+    activeTab = primeiraAbaDaArea(areaAtual);
+    document.querySelectorAll('.nav-item').forEach(el=> el.classList.toggle('active', el.dataset.tab===activeTab));
+    document.querySelectorAll('.tab-panel').forEach(el=> el.classList.toggle('active', el.id==='tab-'+activeTab));
+  }
   renderTab(activeTab);
 }
 /* Extrai os valores distintos (não vazios) de um campo, a partir dos dados
@@ -3966,6 +4410,7 @@ async function sincronizarTodosModulosCompartilhados(silent){
     sincronizarAdmDeslAutomatica,
     sincronizarEmprestimosAutomatica,
     sincronizarFolgasAutomatica,
+    sincronizarPoliticasTermosAutomatica,
     sincronizarEpiAutomatica,
     sincronizarKanbanAutomatica,
     sincronizarRsVagasAutomatica,
@@ -4221,14 +4666,14 @@ function last12Months(){
    NAVEGAÇÃO ENTRE ABAS
    ===================================================================== */
 function switchTab(tab){
-  // Controle de Permissões por Nível de Acesso: uma tentativa de acessar
-  // diretamente uma aba bloqueada para o usuário logado (ex.: via console,
-  // ou qualquer outra via que não o menu, já que os botões bloqueados nem
-  // aparecem no DOM) é redirecionada para a Visão Geral com aviso — nunca
-  // renderiza o conteúdo restrito.
+  // Controle de Permissões por Área: uma tentativa de acessar diretamente
+  // uma aba que não pertence à Área atual (DP ou RH) — ex.: via console,
+  // ou qualquer outra via que não o menu, já que os botões fora da área
+  // nem aparecem no DOM — é redirecionada para a primeira aba da própria
+  // área, com aviso. Nunca renderiza o conteúdo fora da área ativa.
   if(!usuarioTemAcessoAba(tab)){
-    alert('Acesso Restrito: Módulo exclusivo da Gestão Mestre e Diretoria.');
-    tab = 'overview';
+    alert('Módulo não disponível na Área do '+areaAtual+' atual.');
+    tab = primeiraAbaDaArea(areaAtual);
   }
   activeTab = tab;
   document.querySelectorAll('.nav-item').forEach(el=> el.classList.toggle('active', el.dataset.tab===tab));
@@ -4240,8 +4685,7 @@ function renderTab(tab){
   // gráfico específico) nunca deve travar o dashboard inteiro em tela branca.
   try{
     switch(tab){
-      case 'overview': renderOverview(); break;
-      case 'analytics': renderAnalytics(); renderAnalyticsAvancado(); break;
+      case 'overview': renderOverview(); renderAnalytics(); renderAnalyticsAvancado(); break;
       case 'birthdays': renderBirthdays(); break;
       case 'kanban': renderKanban(); break;
       case 'ninebox': renderNineBox(); break;
@@ -4252,6 +4696,7 @@ function renderTab(tab){
       case 'ferias-folgas': renderFeriasFolgasTab(); break;
       case 'recrutamento': renderRsPanel(); break;
       case 'emprestimos': renderEmprestimosTab(); break;
+      case 'politicas-termos': renderPoliticasTermosTab(); break;
     }
   }catch(err){
     console.error('Erro ao renderizar a aba "'+tab+'":', err);
@@ -4281,15 +4726,23 @@ function renderOverview(){
   const desligReaisPeriodo = data.filter(e=> isDesligamentoReal(e) && toDate(e.Data_Demissao) && toDate(e.Data_Demissao)>=periodo.ini && toDate(e.Data_Demissao)<=periodo.fim);
   const custoTurnoverPeriodo = desligReaisPeriodo.reduce((s,e)=> s + e.Salario_Base*12*1.5, 0);
   const folhaEstimada = ativos.reduce((s,e)=> s+e.Salario_Base, 0);
+  const transferencias = data.filter(isTransferencia);
+  const tempoMedio = ativos.length? (ativos.reduce((s,e)=>{ const a=toDate(e.Data_Admissao); return s + (a? yearsBetween(a,hoje):0); },0)/ativos.length) : 0;
 
   const turnoverStatus = tv.rate < 5 ? 'good' : (tv.rate <= 8 ? 'warning' : 'critical');
 
-  $('ov-kpis').innerHTML = [
+  // KPIs consolidados — fusão das antigas abas "Visão Geral & KPIs" e
+  // "People Analytics" em um único bloco (grid-3 = 9 cards, sem repetir
+  // Headcount/Turnover/Folha, que eram idênticos nas duas abas antigas).
+  $('overview-kpis').innerHTML = [
     kpiCardHtml('Headcount Ativo Total', ativos.length, 'Colaboradores ativos no filtro atual'),
     kpiCardHtml('Turnover Real ('+periodo.label+')', fmtPct(tv.rate), tv.count+' desligamentos reais / HC médio '+tv.media.toFixed(0), turnoverStatus),
     kpiCardHtml('Admissões ('+periodo.label+')', admissoesPeriodo, periodo.custom? 'No período selecionado' : 'Janela móvel de 12 meses'),
     kpiCardHtml('Desligamentos Reais ('+periodo.label+')', desligReaisPeriodo.length, 'Exclui transferências internas'),
+    kpiCardHtml('Transferências Internas (histórico)', transferencias.length, transferencias.filter(e=>toDate(e.Data_Demissao)>=meses[0].ini).length+' nos últimos 12 meses'),
+    kpiCardHtml('Tempo Médio de Casa', tempoMedio.toFixed(1)+' anos', 'Colaboradores ativos'),
     kpiCardHtml('Folha Salarial Total Estimada', fmtBRL(folhaEstimada), 'Soma de salários-base — ativos'),
+    kpiCardHtml('Salário Médio', fmtBRL(ativos.length? folhaEstimada/ativos.length:0), 'Média simples — ativos'),
     kpiCardHtml('Custo Estimado de Saídas ('+periodo.label+')', fmtBRL(custoTurnoverPeriodo), '150% do salário anual dos desligados reais no período'),
   ].join('');
 
@@ -4325,45 +4778,21 @@ function renderOverview(){
 }
 
 /* =====================================================================
-   ABA 2 — PEOPLE ANALYTICS
+   ABA 2 — PEOPLE ANALYTICS (conteúdo único — os KPIs e os gráficos que
+   duplicavam a Visão Geral, como Headcount por Unidade e Admissões x
+   Desligamentos, foram removidos na fusão das duas abas em "KPIs &
+   People Analytics"; ver renderOverview()).
    ===================================================================== */
 function renderAnalytics(){
   const data = getFilteredData();
   const ativos = data.filter(isAtivo);
-  const hoje = new Date();
   const meses = last12Months();
-  const periodo = getPeriodoGlobalAtual(); // mesmo período do filtro global usado na Visão Geral
-  const tv = computeTurnoverRate(data, periodo.ini, periodo.fim);
   const transferencias = data.filter(isTransferencia);
-  const folhaEstimada = ativos.reduce((s,e)=> s+e.Salario_Base,0);
-  const tempoMedio = ativos.length? (ativos.reduce((s,e)=>{ const a=toDate(e.Data_Admissao); return s + (a? yearsBetween(a,hoje):0); },0)/ativos.length) : 0;
-
-  $('an-kpis').innerHTML = [
-    kpiCardHtml('Headcount Ativo', ativos.length, 'No filtro atual'),
-    kpiCardHtml('Turnover Real ('+periodo.label+')', fmtPct(tv.rate), tv.count+' desligamentos reais', tv.rate<5?'good':(tv.rate<=8?'warning':'critical')),
-    kpiCardHtml('Transferências Internas (histórico)', transferencias.length, 'Não contabilizadas no turnover — '+transferencias.filter(e=>toDate(e.Data_Demissao)>=meses[0].ini).length+' nos últimos 12 meses'),
-    kpiCardHtml('Tempo Médio de Casa', tempoMedio.toFixed(1)+' anos', 'Colaboradores ativos'),
-    kpiCardHtml('Folha Salarial Estimada', fmtBRL(folhaEstimada), 'Soma de salários-base'),
-    kpiCardHtml('Salário Médio', fmtBRL(ativos.length? folhaEstimada/ativos.length:0), 'Média simples — ativos'),
-  ].join('');
-
-  const hcUnid = UNIDADES_ATIVAS.map(u=> ativos.filter(e=>e.Unidade_Alocacao===u).length);
-  upsertChart('chartHeadcountUnidade', {type:'bar', data:{labels:UNIDADES_ATIVAS, datasets:[{data:hcUnid, backgroundColor:UNIDADES_ATIVAS.map(u=>UNIDADE_COLORS_ATIVO[u]), borderRadius:4, maxBarThickness:60}]},
-    options:{indexAxis:'y', responsive:true,maintainAspectRatio:false, plugins:{legend:{display:false}}, scales:{x:{beginAtZero:true,grid:{color:gridColor()}}, y:{grid:{display:false}}}}},
-    {labels:UNIDADES_ATIVAS, datasets:[{label:'Headcount', data:hcUnid, colors:UNIDADES_ATIVAS.map(u=>UNIDADE_COLORS_ATIVO[u])}]});
 
   const turnUnid = UNIDADES_ATIVAS.map(u=> computeTurnoverRate(data.filter(e=>e.Unidade_Alocacao===u), meses[0].ini, meses[11].fim).rate);
   upsertChart('chartTurnoverUnidade', {type:'bar', data:{labels:UNIDADES_ATIVAS, datasets:[{data:turnUnid, backgroundColor:UNIDADES_ATIVAS.map(u=>UNIDADE_COLORS_ATIVO[u]), borderRadius:4, maxBarThickness:60}]},
     options:{responsive:true,maintainAspectRatio:false, plugins:{legend:{display:false}, tooltip:{callbacks:{label:c=>fmtPct(c.parsed.y)}}}, scales:{y:{beginAtZero:true,grid:{color:gridColor()}, ticks:{callback:v=>v+'%'}}, x:{grid:{display:false}}}}},
     {labels:UNIDADES_ATIVAS, datasets:[{label:'Turnover %', data:turnUnid, colors:UNIDADES_ATIVAS.map(u=>UNIDADE_COLORS_ATIVO[u])}], valueFormatter:v=>fmtPct(v)});
-
-  const admPorMes = meses.map(m=> data.filter(e=> toDate(e.Data_Admissao) && toDate(e.Data_Admissao)>=m.ini && toDate(e.Data_Admissao)<=m.fim).length);
-  const desligPorMes = meses.map(m=> data.filter(e=> isDesligamentoReal(e) && toDate(e.Data_Demissao) && toDate(e.Data_Demissao)>=m.ini && toDate(e.Data_Demissao)<=m.fim).length);
-  upsertChart('chartAdmDesligAnalytics', {type:'bar', data:{labels:meses.map(m=>m.label), datasets:[
-      {label:'Admissões', data:admPorMes, backgroundColor:COR.c1, borderRadius:3, maxBarThickness:20},
-      {label:'Desligamentos Reais', data:desligPorMes, backgroundColor:COR.c8, borderRadius:3, maxBarThickness:20}
-    ]}, options:{responsive:true,maintainAspectRatio:false, plugins:{legend:{position:'bottom'}}, scales:{y:{beginAtZero:true,grid:{color:gridColor()}}, x:{grid:{display:false}}}}},
-    {labels:meses.map(m=>m.label), datasets:[{label:'Admissões', data:admPorMes, color:COR.c1},{label:'Desligamentos Reais', data:desligPorMes, color:COR.c8}]});
 
   $('tbl-transferencias').innerHTML = transferencias.map(e=>
     `<tr><td>${escapeHtml(e.Matricula)}</td><td>${escapeHtml(e.Nome)}</td><td>${escapeHtml(e.Empresa)}</td><td>${escapeHtml(e.Unidade_Alocacao)}</td><td>${escapeHtml(e.Setor)}</td><td>${escapeHtml(e.Cargo)}</td><td>${fmtDateBR(e.Data_Demissao)}</td><td>${escapeHtml(e.Gestor_Imediato)}</td></tr>`
@@ -12249,6 +12678,10 @@ function wireEvents(){
   $('loginUsuario').addEventListener('keydown', e=>{ if(e.key==='Enter') $('senhaUsuario').focus(); });
   $('senhaUsuario').addEventListener('keydown', e=>{ if(e.key==='Enter') tentarLoginGlobal(); });
   $('btnLoginGlobalEntrar').addEventListener('click', tentarLoginGlobal);
+  $('btnAreaDP').addEventListener('click', ()=> selecionarAreaLogin('DP'));
+  $('btnAreaRH').addEventListener('click', ()=> selecionarAreaLogin('RH'));
+  $('btnTrocarArea').addEventListener('click', voltarEscolhaArea);
+  $('btnAlternarArea').addEventListener('click', alternarArea);
   $('btnLogoutGlobal').addEventListener('click', logoutGlobal);
   $('btnAuditoriaLogs').addEventListener('click', abrirModalAuditoria);
   $('btnFecharAuditoria').addEventListener('click', fecharModalAuditoria);
@@ -12617,6 +13050,8 @@ function wireEvents(){
   wireEmprestimosEvents();
   // --- Folgas e Banco de Horas (persistência compartilhada via Google Sheets) ---
   wireFolgasEvents();
+  // --- Políticas e Termos ---
+  wirePoliticasTermosEvents();
   // Nota: EPI, Kanban, R&S/Vagas e 9Box não precisam de novos listeners —
   // a sincronização compartilhada foi acoplada diretamente às funções
   // saveEpiState/saveTasks/saveRsVagas/saveNinebox já existentes (ver cada
@@ -13381,12 +13816,1089 @@ function init(){
   loadVacationState();
   loadEmprestimosState();
   loadFolgasState();
+  loadPoliticasTermosState();
   carregarDadosIniciais();
   renderKanban();
   if(!chartJsAvailable){
     $('lastUpdateText').insertAdjacentHTML('afterend',
       '<div class="status-sub"><span class="badge warning" title="Os gráficos estão sendo exibidos em modo de barras/tabela (CSS puro), com os mesmos dados e valores.">⚠️ Gráficos em modo simplificado</span></div>');
   }
+}
+
+/* =====================================================================
+   ABA — POLÍTICAS E TERMOS
+   ---------------------------------------------------------------------
+   Automatiza o preenchimento e a preparação para assinatura de termos e
+   políticas (admissionais/mensais). Fontes de dados do colaborador:
+     1) seleção de um colaborador já cadastrado (rawData), OU
+     2) upload da Ficha de Registro de Empregado (.pdf/.png/.jpg/.jpeg/
+        .txt/.csv/.json) — extrai Nome, CPF, RG, CTPS/Série, Nascimento,
+        Estado Civil, Endereço, Admissão, Cargo, Salário, Empregador/CNPJ
+        e os grava em polDadosPessoais (complementa rawData, que NÃO traz
+        esses campos). Se o colaborador não existir em rawData, cria um
+        registro "avulso" utilizável normalmente neste módulo.
+   Catálogo de 8 modelos (baseado em TERMOS E POLITICAS EDITAVEIS.xlsx) +
+   modelos customizados ficam em localStorage (polTemplates) — nunca
+   sincronizados, por pedido explícito. Já os "Dados da Empregadora" (uma
+   config por Empresa) e o Controle Mensal de emissões (polRegistros) são
+   sincronizados via Google Sheets, mesmo mecanismo JSONP genérico usado
+   em Empréstimos/Folgas/EPI (buscarCSVGenericoViaJSONP/enviarRegistroGen
+   ericoViaJSONP + mesclarListaPorId).
+   ===================================================================== */
+const POL_TEMPLATES_KEY = 'hr_pol_templates_v1';
+const POL_DADOS_PESSOAIS_KEY = 'hr_pol_dados_pessoais_v1';
+const POL_EMPREGADORAS_KEY = 'hr_pol_empregadoras_v1';
+const POL_REGISTROS_KEY = 'hr_pol_registros_v1';
+const POL_DADOS_PESSOAIS_SHEET_ABA = 'COLAB_DADOS_PESSOAIS';
+const POL_REGISTROS_SHEET_ABA = 'POLITICAS_TERMOS_CONTROLE';
+
+/* Mapeamento best-effort Unidade -> Cidade/UF (usado só para pré-preencher
+   o campo editável "Cidade/UF" do rodapé de assinatura — nunca é a fonte
+   de verdade; o usuário pode corrigir a qualquer momento). */
+const POL_CIDADE_POR_UNIDADE = {
+  'BRASMETAL MATRIZ': 'GUARAPARI, ES',
+  'BRASMETAL SERRA (FILIAL 02)': 'SERRA, ES',
+  'BRASMETAL VILA VELHA (FILIAL 03)': 'VILA VELHA, ES'
+};
+
+/* Catálogo padrão — 8 modelos do TERMOS E POLITICAS EDITAVEIS.xlsx,
+   convertidos em template com placeholders {{chave}}. camposExtras são
+   inputs específicos daquele documento, pedidos no momento da geração
+   (não vêm do colaborador nem da empregadora). */
+const POL_TEMPLATES_PADRAO = [
+  {
+    id:'pol_vt_ciencia', categoria:'Benefícios', titulo:'Termo de Ciência à Política de Benefícios – Vale Alimentação e Gympass',
+    camposExtras:[],
+    corpo:
+`TERMO DE CIÊNCIA À POLÍTICA DE BENEFÍCIOS – VALE ALIMENTAÇÃO E GYMPASS
+
+Eu, {{COLABORADOR_NOME}}, {{COLABORADOR_CARGO}}, declaro, para os devidos fins, que me encontro ciente de todos os termos, condições e regramentos previstos na política interna da empresa {{EMPRESA_NOME}}, especificamente no que concerne ao regulamento da POLÍTICA INTERNA DE CONCESSÃO DE BENEFÍCIO – AUXÍLIO ALIMENTAÇÃO E GYMPASS da empresa, de forma que, nesta oportunidade, manifesto minha anuência à referida política, estando de acordo com todas as diretrizes nela estabelecidas.
+
+{{CIDADE_UF}}, {{DATA_EXTENSO}}.
+
+
+________________________________________
+{{COLABORADOR_NOME}}`
+  },
+  {
+    id:'pol_vt_recebimento', categoria:'Benefícios', titulo:'Declaração de Recebimento de Cartão Vale Alimentação',
+    camposExtras:[
+      {chave:'CARTAO_BANDEIRA', rotulo:'Bandeira do cartão', tipo:'text', padrao:'ELO'},
+      {chave:'CARTAO_REDE', rotulo:'Rede/parceiro credenciado', tipo:'text', padrao:'IFOOD'},
+      {chave:'CARTAO_DESCONTO_PCT', rotulo:'Desconto em folha (%)', tipo:'text', padrao:'5% (cinco por cento)'}
+    ],
+    corpo:
+`DECLARAÇÃO DE RECEBIMENTO DE CARTÃO VALE ALIMENTAÇÃO
+
+{{COLABORADOR_NOME}}
+CPF: {{COLABORADOR_CPF}}
+{{COLABORADOR_CARGO}}
+
+Declaro, para os devidos fins, que recebi da empresa {{EMPRESA_NOME}}, nesta data, o Cartão Vale Alimentação, com a bandeira {{CARTAO_BANDEIRA}}, juntamente com a guia do usuário e senha.
+
+Estou ciente de que o cartão é de uso pessoal e intransferível e de que sua finalidade é a aquisição de gêneros alimentícios na rede de estabelecimentos credenciados ao parceiro {{CARTAO_REDE}}.
+
+Estou ciente também que sou responsável pelo uso e conservação do cartão alimentação, comprometendo-me a preservá-lo. Em caso de danos, perda ou extravio do cartão, arcarei com o valor cobrado pelo parceiro para a confecção de segunda via, não havendo a possibilidade de a empresa arcar com essa despesa.
+
+Por fim, autorizo a empresa a descontar, mensalmente, em meu contracheque, o valor de {{CARTAO_DESCONTO_PCT}} referente à participação no valor do vale alimentação, conforme previsto na Política Interna de concessão deste benefício.
+
+Por ser a expressão da verdade, firmo a presente declaração e termo de compromisso.
+
+{{CIDADE_UF}}, {{DATA_EXTENSO}}.
+
+
+________________________________________
+{{COLABORADOR_NOME}}`
+  },
+  {
+    id:'pol_imagem_voz', categoria:'Imagem e Voz', titulo:'Termo de Licença de Uso de Imagem, Nome e Voz',
+    camposExtras:[
+      {chave:'TESTEMUNHA1', rotulo:'Testemunha 1 (nome)', tipo:'text', padrao:''},
+      {chave:'TESTEMUNHA2', rotulo:'Testemunha 2 (nome)', tipo:'text', padrao:''}
+    ],
+    corpo:
+`TERMO DE LICENÇA DE USO DE IMAGEM, NOME E VOZ
+
+LICENCIANTE: {{COLABORADOR_NOME}}, {{COLABORADOR_ESTADO_CIVIL}}, nascido(a) em {{COLABORADOR_NASCIMENTO}}, devidamente inscrito(a) no Cadastro Nacional da Pessoa Física sob o nº {{COLABORADOR_CPF}} e domiciliado(a) na {{COLABORADOR_ENDERECO}}.
+
+LICENCIADA: {{EMPRESA_NOME}}, inscrita sob o CNPJ nº {{EMPRESA_CNPJ}}, estabelecida na {{EMPRESA_ENDERECO}}, neste ato representada por seu representante {{EMPRESA_REPRESENTANTE}}, Carteira de Identidade nº {{EMPRESA_REPRESENTANTE_RG}}, e C.P.F. nº {{EMPRESA_REPRESENTANTE_CPF}}.
+
+As partes acima identificadas têm, entre si, justo e acertado o presente Termo de Licença de Uso de Imagem, Nome e Voz, que se regerá pelas cláusulas seguintes.
+
+Cláusula 1ª - O presente contrato tem como objeto a autorização, mediante licença não onerosa, do uso de imagem, nome e voz do LICENCIANTE em favor da LICENCIADA.
+Parágrafo primeiro: Estão compreendidos no objeto da presente licença os direitos autorais decorrentes do uso ora licenciado.
+Parágrafo segundo: O LICENCIANTE declara ser o único detentor de todos os direitos patrimoniais e morais referentes à imagem, ao nome e à voz cuja licença de uso é objeto do presente contrato.
+
+Cláusula 2ª - A LICENCIADA se compromete a utilizar a imagem, nome e voz do LICENCIANTE somente para a divulgação e promoção de sua marca, podendo as veiculações ocorrer em quaisquer veículos, em todo território nacional e no exterior, sem data específica para o término e válida mesmo após o término do contrato de trabalho.
+
+Cláusula 3ª - As imagens, nome e voz poderão ser veiculadas pela LICENCIADA nas mídias impressa, radiofônica, virtual (YouTube e redes sociais) e televisiva, sem prejuízo da possibilidade de veiculação por outras formas (folhetos, mala direta, home page, cartazes, painéis etc.), desde que atendido o escopo previsto na Cláusula 2ª.
+
+Cláusula 4ª - A LICENCIADA está autorizada a utilizar e veicular todas as imagens, nome e voz do LICENCIANTE durante a vigência do vínculo empregatício e do contrato de trabalho entre o LICENCIANTE e a LICENCIADA, o que inclui todas as gravações que antecedem a assinatura deste contrato, podendo esta fazer uso das imagens, nome e voz por prazo indeterminado, sem a necessidade de notificação prévia.
+Parágrafo primeiro: o LICENCIANTE autoriza a manutenção das imagens, nome e voz no histórico das redes sociais da LICENCIADA, opondo-se apenas a novas publicações fora do período do contrato de trabalho.
+Parágrafo segundo: a LICENCIADA fica isenta de qualquer responsabilidade decorrente da divulgação por terceiros das imagens, nome e voz do LICENCIANTE, dentro ou fora do escopo do presente contrato.
+
+Cláusula 5ª - A LICENCIADA não poderá sublicenciar a terceiros os direitos decorrentes do presente ajuste.
+
+Cláusula 6ª - A presente licença é concedida a título gratuito, não sendo devida qualquer tipo de contraprestação pela LICENCIADA ao LICENCIANTE.
+
+Cláusula 7ª - O presente contrato vigerá pelo prazo estipulado na Cláusula 4ª, podendo ser rescindido por qualquer das partes, mediante notificação prévia, com 30 (trinta) dias de antecedência.
+Parágrafo primeiro: O não cumprimento de qualquer cláusula deste contrato implicará em automática rescisão do mesmo, ficando a parte infringente obrigada ao pagamento das perdas e danos decorrentes da rescisão.
+
+Cláusula 8ª - Para dirimir quaisquer controvérsias oriundas deste contrato será competente o foro da comarca de {{CIDADE_UF}}.
+
+Por estarem assim justos e contratados, firmam o presente instrumento, em duas vias de igual teor, juntamente com as testemunhas.
+
+{{CIDADE_UF}}, {{DATA_EXTENSO}}.
+
+
+________________________________________                         ________________________________________
+LICENCIADA                                                          LICENCIANTE: {{COLABORADOR_NOME}}
+
+
+________________________________________                         ________________________________________
+TESTEMUNHA: {{TESTEMUNHA1}}                                         TESTEMUNHA: {{TESTEMUNHA2}}`
+  },
+  {
+    id:'pol_gravacao_voz', categoria:'Imagem e Voz', titulo:'Termo de Autorização de Gravação de Voz (Monitoramento de Qualidade)',
+    camposExtras:[],
+    corpo:
+`TERMO DE AUTORIZAÇÃO DE GRAVAÇÃO DE VOZ
+MONITORAMENTO DE QUALIDADE
+
+EMPREGADORA: {{EMPRESA_NOME}}, inscrita sob o CNPJ nº {{EMPRESA_CNPJ}}, estabelecida na {{EMPRESA_ENDERECO}}, neste ato representada por seu representante {{EMPRESA_REPRESENTANTE}}, Carteira de Identidade nº {{EMPRESA_REPRESENTANTE_RG}}, e C.P.F. nº {{EMPRESA_REPRESENTANTE_CPF}}.
+LICENCIANTE: {{COLABORADOR_NOME}}, {{COLABORADOR_ESTADO_CIVIL}}, nascido(a) em {{COLABORADOR_NASCIMENTO}}, devidamente inscrito(a) no Cadastro Nacional da Pessoa Física sob o nº {{COLABORADOR_CPF}} e domiciliado(a) na {{COLABORADOR_ENDERECO}}.
+
+As partes, pelo presente instrumento, desejando regular a qualidade dos serviços prestados, celebram o presente Termo, declarando o EMPREGADO sua ciência e dando seu completo consentimento, nos seguintes termos:
+
+DECLARO ser de meu conhecimento que a EMPREGADORA acima identificada utiliza sistema de monitoramento interno com gravação de voz em chamadas telefônicas realizadas nas dependências da empresa, especificamente nos equipamentos telefônicos das áreas de vendas e atendimento ao cliente, durante a jornada de trabalho.
+
+DECLARO ter ciência de que as gravações telefônicas contendo a minha voz poderão ser por mim acessadas, porém não serão objeto de acesso de terceiros, ou de pessoa não autorizada.
+
+AUTORIZO a gravação de voz, a manipulação, bem como o armazenamento do conteúdo gravado pelo responsável legal da EMPREGADORA, ou por quem por ele indicado internamente, por tempo indeterminado.
+
+AUTORIZO a EMPREGADORA a utilizar as gravações licitamente como bem lhe aprouver, para controle de qualidade dos atendimentos e vendas realizados, bem como para avaliação da performance e produtividade.
+
+Declaro, nesta data, ter ciência e estar de acordo com os procedimentos acima descritos, comprometendo-me a respeitá-los e a cumpri-los plena e integralmente.
+
+{{CIDADE_UF}}, {{DATA_EXTENSO}}.
+
+
+________________________________________
+{{COLABORADOR_NOME}}`
+  },
+  {
+    id:'pol_squeeze', categoria:'Patrimônio', titulo:'Termo de Responsabilidade para Utilização de Squeeze',
+    camposExtras:[
+      {chave:'SQUEEZE_VALOR_REPOSICAO', rotulo:'Valor de reposição (perda/dano)', tipo:'text', padrao:'R$ 20,00 (vinte reais)'},
+      {chave:'SQUEEZE_PRAZO_TROCA', rotulo:'Prazo para troca sem custo', tipo:'text', padrao:'02 (dois) anos'}
+    ],
+    corpo:
+`TERMO DE RESPONSABILIDADE PARA UTILIZAÇÃO DE SQUEEZE
+
+Eu, {{COLABORADOR_NOME}}, portador(a) do documento de identidade nº {{COLABORADOR_RG}}, declaro que recebi nesta data uma garrafa de inox (squeeze) para uso individual nas dependências da empresa {{EMPRESA_NOME}}.
+
+Declaro estar ciente de que:
+• A garrafinha deve ser utilizada em substituição aos copos descartáveis, visando a redução do impacto ambiental.
+• Após {{SQUEEZE_PRAZO_TROCA}} de uso haverá a troca da garrafa sem custo adicional, exceto em caso de perda, extravio ou danos.
+• Em caso de perda, extravio ou dano, me comprometo a comunicar imediatamente ao departamento responsável e assumir o custo de {{SQUEEZE_VALOR_REPOSICAO}} para a reposição da mesma.
+• A utilização da garrafinha de outra pessoa é proibida e passível de medidas administrativas, pois é intransferível.
+• É de minha responsabilidade manter a garrafinha higienizada e limpa, garantindo as condições adequadas de uso.
+• A garrafinha é de uso exclusivo nas dependências da empresa.
+
+Comprometo-me a seguir as orientações acima e assumo total responsabilidade pela utilização da garrafinha.
+
+{{CIDADE_UF}}, {{DATA_EXTENSO}}.
+
+
+______________________________
+{{COLABORADOR_NOME}}`
+  },
+  {
+    id:'pol_onboarding_lista', categoria:'Onboarding', titulo:'Lista de Presença — Onboarding / Treinamento Admissional',
+    camposExtras:[
+      {chave:'ONBOARDING_INSTRUTOR', rotulo:'Instrutor(a)', tipo:'text', padrao:''},
+      {chave:'ONBOARDING_HORARIO', rotulo:'Horário do treinamento', tipo:'text', padrao:''}
+    ],
+    corpo:
+`LISTA DE PRESENÇA — TREINAMENTO ADMISSIONAL
+
+EMPRESA: {{EMPRESA_NOME}}
+TEMA: Treinamento Admissional / Código de Ética e Conduta, Política Integrada e Regimento Interno.
+
+Política Integrada: compromisso da empresa com os clientes, capacitação de colaboradores, segurança no trabalho, preservação do meio ambiente, responsabilidade social, qualidade dos produtos e atendimento à legislação.
+
+Regimento Interno: missão, visão e valores, admissão, documentos e registro, contrato de experiência, horário de trabalho, sindicatos, faltas e atrasos, pagamento, férias, refeição, programas de treinamento e desenvolvimento, permissões e proibições, atendimento e disposições gerais.
+
+Data: {{DATA_CURTA}}                 Horário: {{ONBOARDING_HORARIO}}
+Instrutor(a): __________________________ {{ONBOARDING_INSTRUTOR}}
+
+NOME                                          FUNÇÃO                           VISTO
+{{COLABORADOR_NOME}}                          {{COLABORADOR_CARGO}}            __________________
+
+{{CIDADE_UF}}, {{DATA_EXTENSO}}.`
+  },
+  {
+    id:'pol_ppm_ciencia', categoria:'Premiação', titulo:'Termo de Ciência ao Programa de Premiação (PPM)',
+    camposExtras:[
+      {chave:'PPM_NOME_PROGRAMA', rotulo:'Nome do programa de premiação', tipo:'text', padrao:'PROGRAMA DE PREMIAÇÃO – PASSOS PARA O MILHÃO'}
+    ],
+    corpo:
+`TERMO DE CIÊNCIA AO PROGRAMA DE PREMIAÇÃO
+
+Eu, {{COLABORADOR_NOME}}, {{COLABORADOR_CARGO}}, declaro, para os devidos fins, que me encontro ciente de todos os termos, condições e regramentos previstos na política interna da empresa {{EMPRESA_NOME}}, especificamente no que concerne ao regulamento do {{PPM_NOME_PROGRAMA}}, ao Código de Conduta e ao Manual Descritivo de Cargos da empresa, de forma que, nesta oportunidade, manifesto meu interesse em participar do referido programa de premiação, estando de acordo com todo o regramento nele estabelecido.
+
+{{CIDADE_UF}}, {{DATA_EXTENSO}}.
+
+
+__________________________________________________________________
+{{COLABORADOR_NOME}}`
+  },
+  {
+    id:'pol_epi_ficha', categoria:'EPI', titulo:'Ficha de Equipamentos de Proteção Individual (EPI)',
+    camposExtras:[], // usa EPI_TABELA_LINHAS (mini-tabela dedicada, ver polEpiItensAtuais)
+    corpo:
+`FICHA DE EQUIPAMENTOS DE PROTEÇÃO INDIVIDUAL
+
+NOME: {{COLABORADOR_NOME}}                 FUNÇÃO: {{COLABORADOR_CARGO}}                 DATA DE ADMISSÃO: {{COLABORADOR_ADMISSAO}}
+EMPRESA: {{EMPRESA_NOME}}
+
+1. Recebi da empresa acima informada os Equipamentos de Proteção Individual (EPI) abaixo listados, nas datas ali registradas. Comprometo-me a utilizar os EPIs fornecidos na execução das minhas atividades, zelando pela guarda e conservação, mantendo os mesmos em perfeito estado de utilização. Assumo o compromisso de devolvê-los quando for solicitado ou por rescisão de contrato de trabalho.
+
+2. Se o equipamento for danificado ou inutilizado por emprego inadequado, mau uso, negligência ou extravio, a empresa fornecerá um novo equipamento e o colaborador será passível de medidas administrativas.
+
+3. Fico ciente que o descumprimento dos itens aqui listados implicará em ato faltoso do empregado com aplicação de penalidades a critério do empregador, que varia de advertência a rescisão do contrato de trabalho, ou outras medidas cabíveis baseadas no art. 163 da CLT, na NR 1 (Disposições Gerais) e na NR 6 (Equipamento de Proteção Individual).
+
+4. Declaro que os equipamentos recebidos estão em plenas condições de uso.
+
+DESCRIÇÃO DO EPI                         CA            ENTREGA           DEVOLUÇÃO          ASSINATURA
+{{EPI_TABELA_LINHAS}}
+
+{{CIDADE_UF}}, {{DATA_EXTENSO}}.
+
+
+________________________________________
+{{COLABORADOR_NOME}}`
+  }
+];
+
+/* ------------------------------------------------------------------
+   ESTADO
+   ------------------------------------------------------------------ */
+let polTemplates = [];          // catálogo (padrão + customizados) — localStorage
+let polDadosPessoais = {};      // {matricula: {cpf,rg,...}} — sincronizado
+let polEmpregadoras = {};       // {empresa: {nome,cnpj,endereco,representante,representanteRg,representanteCpf}} — localStorage
+let polRegistros = [];          // controle mensal de emissões — sincronizado
+let polEpiItensAtuais = [];     // itens da mini-tabela de EPI, do documento em edição (não persistido isoladamente — vai dentro do registro)
+let polRegistroAtualId = null;  // id do registro em edição no momento (null = ainda não gerado/salvo)
+let polColaboradorExtraidoPendente = null; // dados extraídos da última ficha enviada, aguardando confirmação do usuário
+
+function loadPoliticasTermosState(){
+  try{ const raw = localStorage.getItem(POL_TEMPLATES_KEY); polTemplates = raw ? JSON.parse(raw) : JSON.parse(JSON.stringify(POL_TEMPLATES_PADRAO)); }
+  catch(err){ polTemplates = JSON.parse(JSON.stringify(POL_TEMPLATES_PADRAO)); }
+  // garante que templates padrão novos (adicionados em uma atualização do dashboard) apareçam mesmo para quem já tinha uma cópia salva
+  POL_TEMPLATES_PADRAO.forEach(padrao=>{ if(!polTemplates.some(t=>t.id===padrao.id)) polTemplates.push(JSON.parse(JSON.stringify(padrao))); });
+  try{ const raw = localStorage.getItem(POL_DADOS_PESSOAIS_KEY); polDadosPessoais = raw ? JSON.parse(raw) : {}; }catch(err){ polDadosPessoais = {}; }
+  try{ const raw = localStorage.getItem(POL_EMPREGADORAS_KEY); polEmpregadoras = raw ? JSON.parse(raw) : {}; }catch(err){ polEmpregadoras = {}; }
+  try{ const raw = localStorage.getItem(POL_REGISTROS_KEY); polRegistros = raw ? JSON.parse(raw) : []; }catch(err){ polRegistros = []; }
+}
+function salvarPolTemplatesLocal(){ try{ localStorage.setItem(POL_TEMPLATES_KEY, JSON.stringify(polTemplates)); }catch(e){} }
+function salvarPolDadosPessoaisLocal(){ try{ localStorage.setItem(POL_DADOS_PESSOAIS_KEY, JSON.stringify(polDadosPessoais)); }catch(e){} }
+function salvarPolEmpregadorasLocal(){ try{ localStorage.setItem(POL_EMPREGADORAS_KEY, JSON.stringify(polEmpregadoras)); }catch(e){} }
+function salvarPolRegistrosLocal(){ try{ localStorage.setItem(POL_REGISTROS_KEY, JSON.stringify(polRegistros)); }catch(e){} }
+
+/* ------------------------------------------------------------------
+   SINCRONIZAÇÃO (Dados Pessoais do colaborador + Controle Mensal) —
+   mesmo padrão JSONP genérico dos demais módulos. O catálogo de
+   templates e a config de Empregadoras permanecem só em localStorage.
+   ------------------------------------------------------------------ */
+async function sincronizarPoliticasTermosAutomatica(silent){
+  try{
+    const csvDados = await buscarCSVGenericoViaJSONP(POL_DADOS_PESSOAIS_SHEET_ABA);
+    if(csvDados && csvDados.trim()){
+      const linhas = parseCSVText(csvDados);
+      if(linhas.length && Object.keys(linhas[0]).some(h=>normalizeHeaderKey(h)==='matricula')){
+        linhas.forEach(l=>{
+          const mat = (l.Matricula||'').trim(); if(!mat) return;
+          polDadosPessoais[mat] = {
+            nomeCompleto:(l.NomeCompleto||'').trim(), cpf:(l.CPF||'').trim(), rg:(l.RG||'').trim(),
+            rgOrgaoUf:(l.RGOrgaoUf||'').trim(), rgDataEmissao:(l.RGDataEmissao||'').trim(),
+            ctps:(l.CTPS||'').trim(), ctpsSerie:(l.CTPSSerie||'').trim(),
+            dataNascimento:(l.DataNascimento||'').trim(), estadoCivil:(l.EstadoCivil||'').trim(),
+            endereco:(l.Endereco||'').trim(), dataAdmissao:(l.DataAdmissao||'').trim(),
+            cargo:(l.Cargo||'').trim(), salario:(l.Salario||'').trim(),
+            empregadorNome:(l.EmpregadorNome||'').trim(), empregadorCnpj:(l.EmpregadorCnpj||'').trim(),
+            avulso: String(l.Avulso||'').trim().toUpperCase()==='TRUE',
+            atualizadoEm:(l.AtualizadoEm||'').trim()
+          };
+        });
+        salvarPolDadosPessoaisLocal();
+      }
+    }
+  }catch(err){ if(!silent) console.warn('COLAB_DADOS_PESSOAIS: sincronização automática não disponível agora.', err); }
+
+  try{
+    const csvReg = await buscarCSVGenericoViaJSONP(POL_REGISTROS_SHEET_ABA);
+    if(!csvReg || !csvReg.trim()) return;
+    const linhas = parseCSVText(csvReg);
+    if(!linhas.length || !Object.keys(linhas[0]).some(h=>normalizeHeaderKey(h)==='id')) return;
+    const novoState = []; const idsExcluidos = [];
+    linhas.forEach(l=>{
+      const id = (l.Id||'').trim(); if(!id) return;
+      if(String(l.Excluido||'').trim().toUpperCase()==='TRUE'){ idsExcluidos.push(id); return; }
+      let camposExtras = {}, epiItens = [];
+      try{ camposExtras = JSON.parse(l.CamposExtrasJSON||'{}'); }catch(e){ camposExtras = {}; }
+      try{ epiItens = JSON.parse(l.EpiItensJSON||'[]'); }catch(e){ epiItens = []; }
+      novoState.push({
+        id, matricula:(l.Matricula||'').trim(), colaborador:(l.Colaborador||'').trim(),
+        templateId:(l.TemplateId||'').trim(), templateTitulo:(l.TemplateTitulo||'').trim(),
+        mesReferencia:(l.MesReferencia||'').trim(), cidadeUf:(l.CidadeUf||'').trim(),
+        textoGerado:(l.TextoGerado||''), camposExtras, epiItens,
+        status:(l.Status||'gerado').trim(), assinaturaDataUrl:(l.AssinaturaDataUrl||''),
+        assinaturaNome:(l.AssinaturaNome||'').trim(),
+        geradoEm:(l.GeradoEm||'').trim(), assinadoEm:(l.AssinadoEm||'').trim(), impressoEm:(l.ImpressoEm||'').trim(),
+        excluido:false, criadoEm:(l.CriadoEm||'').trim(), atualizadoEm:(l.AtualizadoEm||'').trim()
+      });
+    });
+    polRegistros = mesclarListaPorId(polRegistros, novoState, idsExcluidos);
+    salvarPolRegistrosLocal();
+    if(document.getElementById('polControleTbody')) renderPoliticasTermosTab();
+  }catch(err){ if(!silent) console.warn('POLITICAS_TERMOS_CONTROLE: sincronização automática não disponível agora.', err); }
+}
+async function salvarPolDadosPessoaisNaPlanilha(matricula){
+  const d = polDadosPessoais[matricula]; if(!d) return;
+  try{
+    const registro = {matricula, nomeCompleto:d.nomeCompleto||'', cpf:d.cpf||'', rg:d.rg||'', rgOrgaoUf:d.rgOrgaoUf||'',
+      rgDataEmissao:d.rgDataEmissao||'', ctps:d.ctps||'', ctpsSerie:d.ctpsSerie||'', dataNascimento:d.dataNascimento||'',
+      estadoCivil:d.estadoCivil||'', endereco:d.endereco||'', dataAdmissao:d.dataAdmissao||'', cargo:d.cargo||'',
+      salario:d.salario||'', empregadorNome:d.empregadorNome||'', empregadorCnpj:d.empregadorCnpj||'', avulso: d.avulso?'TRUE':'FALSE'};
+    const resp = await enviarRegistroGenericoViaJSONP('salvarColabDadosPessoais', registro);
+    if(resp && resp.error) throw new Error(resp.error);
+  }catch(err){ avisarFalhaSincronizacaoCompartilhada('Dados Pessoais do Colaborador', err); }
+}
+async function salvarPolRegistroNaPlanilha(reg){
+  try{
+    const registro = {id:reg.id, matricula:reg.matricula, colaborador:reg.colaborador, templateId:reg.templateId,
+      templateTitulo:reg.templateTitulo, mesReferencia:reg.mesReferencia, cidadeUf:reg.cidadeUf, textoGerado:reg.textoGerado,
+      camposExtras:reg.camposExtras||{}, epiItens:reg.epiItens||[], status:reg.status, assinaturaDataUrl:reg.assinaturaDataUrl||'',
+      assinaturaNome:reg.assinaturaNome||'', geradoEm:reg.geradoEm||'', assinadoEm:reg.assinadoEm||'', impressoEm:reg.impressoEm||'',
+      excluido: reg.excluido?'TRUE':'FALSE', criadoEm:reg.criadoEm};
+    const resp = await enviarRegistroGenericoViaJSONP('salvarPoliticaTermoRegistro', registro);
+    if(resp && resp.error) throw new Error(resp.error);
+  }catch(err){ avisarFalhaSincronizacaoCompartilhada('Controle de Políticas e Termos', err); }
+}
+
+/* ------------------------------------------------------------------
+   UTILITÁRIOS DE TEXTO / DATA
+   ------------------------------------------------------------------ */
+function polNormTxt(s){ return String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/[^a-z0-9]/g,''); }
+const POL_MESES_EXTENSO = ['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
+function polDataExtenso(d){ d = d || new Date(); return `${d.getDate()} de ${POL_MESES_EXTENSO[d.getMonth()]} de ${d.getFullYear()}`; }
+function polFormatarCpfComoDigitado(v){ return String(v||'').trim(); }
+
+/* ------------------------------------------------------------------
+   COLABORADOR MERGED — junta rawData (Nome/Cargo/Unidade/Empresa/Admissão
+   /Salário) com polDadosPessoais (CPF/RG/CTPS/Nascimento/Estado Civil/
+   Endereço) para a mesma matrícula. Inclui também matrículas "avulsas"
+   que só existem em polDadosPessoais (criadas via upload de ficha de
+   alguém ainda não cadastrado na base principal). */
+function polColaboradoresDisponiveis(){
+  const porMatricula = {};
+  rawData.forEach(e=>{ porMatricula[e.Matricula] = {matricula:e.Matricula, nome:e.Nome, cargo:e.Cargo, unidade:e.Unidade_Alocacao, setor:e.Setor, empresa:e.Empresa, dataAdmissao:e.Data_Admissao, salario:e.Salario_Base, avulso:false}; });
+  Object.keys(polDadosPessoais).forEach(mat=>{
+    const extra = polDadosPessoais[mat];
+    if(!porMatricula[mat]){
+      porMatricula[mat] = {matricula:mat, nome:extra.nomeCompleto||mat, cargo:extra.cargo||'', unidade:'', setor:'', empresa:'', dataAdmissao:extra.dataAdmissao||'', salario:'', avulso:true};
+    }
+  });
+  return Object.values(porMatricula).sort((a,b)=> (a.nome||'').localeCompare(b.nome||'','pt-BR'));
+}
+function polObterColaboradorMerged(matricula){
+  const base = rawData.find(e=>e.Matricula===matricula);
+  const extra = polDadosPessoais[matricula] || {};
+  return {
+    matricula, nome: (base && base.Nome) || extra.nomeCompleto || matricula,
+    cargo: (base && base.Cargo) || extra.cargo || '',
+    unidade: (base && base.Unidade_Alocacao) || '',
+    empresa: (base && base.Empresa) || '',
+    dataAdmissaoISO: (base && base.Data_Admissao) || extra.dataAdmissao || '',
+    salario: (base && base.Salario_Base) || (extra.salario? parseNumeroPlanilha(extra.salario) : null),
+    cpf: extra.cpf||'', rg: extra.rg||'', rgOrgaoUf: extra.rgOrgaoUf||'', rgDataEmissao: extra.rgDataEmissao||'',
+    ctps: extra.ctps||'', ctpsSerie: extra.ctpsSerie||'', dataNascimento: extra.dataNascimento||'',
+    estadoCivil: extra.estadoCivil||'', endereco: extra.endereco||'',
+    empregadorNomeFicha: extra.empregadorNome||'', empregadorCnpjFicha: extra.empregadorCnpj||''
+  };
+}
+
+/* ------------------------------------------------------------------
+   EXTRAÇÃO — FICHA DE REGISTRO DE EMPREGADO (PDF / imagem / txt / csv / json)
+   ------------------------------------------------------------------ */
+/* Rótulos conhecidos do modelo "REGISTRO DE EMPREGADO" (eSocial) — usados
+   para (a) localizar cada campo e (b) NUNCA confundir um rótulo vizinho
+   com o valor de outro campo ao varrer a região abaixo de um rótulo. */
+const POL_FICHA_ROTULOS = [
+  'autenticar','matriculaesocial','no','empregador','cnpj','endereco','empregado','beneficiarios','residencia',
+  'datadenascimento','localdonascimento','paisdanacionalidade','estadocivil','pai','mae','filiacao','ctps','serie',
+  'datadeexpedicaodactps','ufctps','cartnachabilitacao','categoria','cedluladeidentidade','cedidentidade',
+  'datadeemissao','orgaoufemissor','tituloeleitoral','zona','secao','inscrorgaodeclasse','cpf','docmilitar','cor',
+  'sexo','graudeinstrucao','deficiencia','telefoneresidencial','telefonecelular','cargo','funcao','cbo',
+  'datadeadmissao','salario','por','horariodetrabalho','horariodeintervalo','fgts','opcaoem','contavinculadanobanco',
+  'datadaretificacao','programadeintegracaosocialpis','cadastradoem','sobno','domiciliobancario','nobanco',
+  'agenciacodigo','enddaagencia','alteracoesdesalariocargoeoufuncao','obsanotaradvertenciassuspensoestransferenciasetc',
+  'acidentesdetrabalhodoencasoudoencasprofissionais','rescisaodecontratodetrabalho','datadasaida','tipododesligamento',
+  'contribuicaosindical','observacoes','registrodeempregado','mes'
+];
+const POL_FICHA_ROTULOS_SET = new Set(POL_FICHA_ROTULOS);
+function polEhRotuloConhecido(str){ return POL_FICHA_ROTULOS_SET.has(polNormTxt(str)); }
+/* Procura, para cada item cujo texto normalizado bate com `rotuloNorm`, o
+   conjunto de itens na região logo ABAIXO dele (mesma coluna aproximada) —
+   é assim que o modelo de ficha imprime valor preenchido abaixo da legenda
+   do campo. Ignora qualquer item que seja ele próprio um rótulo conhecido
+   (evita capturar a legenda do campo vizinho). multiline=true estende a
+   janela vertical para capturar 2 linhas (ex.: endereço). */
+function polValorAbaixoDoRotulo(items, rotuloNorm, {maxDy=15, maxDx=70, multiline=false}={}){
+  const dyLimite = multiline ? 26 : maxDy;
+  const rotulos = items.filter(it=> polNormTxt(it.str)===rotuloNorm);
+  for(const rot of rotulos){
+    const candidatos = items.filter(it=>{
+      if(it===rot || !it.str.trim() || polEhRotuloConhecido(it.str)) return false;
+      const dy = rot.y - it.y;
+      return dy>0.5 && dy<=dyLimite && Math.abs(it.x-rot.x)<=maxDx;
+    }).sort((a,b)=> b.y-a.y || a.x-b.x);
+    if(candidatos.length) return candidatos.map(c=>c.str.trim()).join(multiline? ', ' : ' ').replace(/\s+/g,' ').trim();
+  }
+  return '';
+}
+async function polExtrairCamposFichaPDF(file){
+  const ok = await withTimeout(window.__pdfjsReady, 8000, false);
+  if(!ok || typeof pdfjsLib === 'undefined') throw new Error('Biblioteca de leitura de PDF não carregou (rede/proxy bloqueado). Preencha os campos manualmente abaixo.');
+  if(!pdfjsLib.GlobalWorkerOptions.workerSrc) pdfjsLib.GlobalWorkerOptions.workerSrc = window.__pdfjsWorkerUrl;
+  const buf = await file.arrayBuffer();
+  const pdf = await pdfjsLib.getDocument({data:buf}).promise;
+  const page = await pdf.getPage(1);
+  const conteudo = await page.getTextContent();
+  const items = conteudo.items.filter(it=>it.str && it.str.trim()).map(it=>({str:it.str.trim(), x:it.transform[4], y:it.transform[5]}));
+  if(!items.length) throw new Error('Nenhum texto encontrado no PDF (pode ser um documento escaneado/imagem, sem camada de texto). Preencha os campos manualmente.');
+  const campo = (rotulo, opts) => polValorAbaixoDoRotulo(items, rotulo, opts);
+  return {
+    nomeCompleto: campo('empregado'),
+    cpf: campo('cpf'),
+    rg: campo('cedluladeidentidade') || campo('cedidentidade'),
+    rgOrgaoUf: campo('orgaoufemissor'),
+    rgDataEmissao: campo('datadeemissao'),
+    ctps: campo('ctps'),
+    ctpsSerie: campo('serie'),
+    dataNascimento: campo('datadenascimento'),
+    estadoCivil: campo('estadocivil'),
+    endereco: campo('residencia', {multiline:true}),
+    dataAdmissao: campo('datadeadmissao'),
+    cargo: campo('cargo'),
+    salario: campo('salario', {maxDx:120}),
+    empregadorNome: campo('empregador'),
+    empregadorCnpj: campo('cnpj'),
+    _textoBruto: items.map(it=>it.str).join(' ')
+  };
+}
+/* Fallback genérico "Rótulo: valor" por linha — usado para .txt, para o
+   texto reconhecido por OCR de imagem, e como complemento quando a
+   extração posicional do PDF deixar algum campo em branco. */
+function polExtrairCamposFichaTexto(texto){
+  texto = texto || '';
+  const extrair = (regexes) => { for(const re of regexes){ const m = texto.match(re); if(m && m[1] && m[1].trim()) return m[1].trim().split(/[\n;]/)[0].trim(); } return ''; };
+  return {
+    nomeCompleto: extrair([/nome(?:\s+completo)?\s*[:\-]\s*(.+)/i, /empregad[oa]\s*[:\-]\s*(.+)/i]),
+    cpf: extrair([/cpf\s*[:\-]\s*([\d.\-\/]+)/i]),
+    rg: extrair([/(?:rg|c[eé]dula de identidade)\s*[:\-]\s*([\w.\-]+)/i]),
+    rgOrgaoUf: extrair([/org[ãa]o(?:\/uf)?(?:\s+emissor)?\s*[:\-]\s*(.+)/i]),
+    rgDataEmissao: extrair([/data de emiss[ãa]o\s*[:\-]\s*(\d{1,2}\/\d{1,2}\/\d{2,4})/i]),
+    ctps: extrair([/ctps\s*[:\-]\s*([\w.\-]+)/i]),
+    ctpsSerie: extrair([/s[eé]rie\s*[:\-]\s*([\w.\-]+)/i]),
+    dataNascimento: extrair([/data de nascimento\s*[:\-]\s*(\d{1,2}\/\d{1,2}\/\d{2,4})/i]),
+    estadoCivil: extrair([/estado civil\s*[:\-]\s*(.+)/i]),
+    endereco: extrair([/endere[çc]o\s*[:\-]\s*(.+)/i, /resid[êe]ncia\s*[:\-]\s*(.+)/i]),
+    dataAdmissao: extrair([/data de admiss[ãa]o\s*[:\-]\s*(\d{1,2}\/\d{1,2}\/\d{2,4})/i]),
+    cargo: extrair([/cargo\s*[:\-]\s*(.+)/i, /fun[çc][ãa]o\s*[:\-]\s*(.+)/i]),
+    salario: extrair([/sal[áa]rio\s*[:\-]\s*([\d.,]+)/i]),
+    empregadorNome: extrair([/empregador(?:a)?\s*[:\-]\s*(.+)/i]),
+    empregadorCnpj: extrair([/cnpj\s*[:\-]\s*([\d.\-\/]+)/i])
+  };
+}
+function polExtrairCamposFichaCSV(linhas){
+  if(!linhas || !linhas.length) return {};
+  const l = linhas[0]; const porNorm = {};
+  Object.keys(l).forEach(k=> porNorm[normalizeHeaderKey(k)] = l[k]);
+  const pega = (...chaves)=>{ for(const c of chaves){ if(porNorm[c]!=null && String(porNorm[c]).trim()) return String(porNorm[c]).trim(); } return ''; };
+  return {
+    nomeCompleto: pega('nomecompleto','nome'), cpf: pega('cpf'), rg: pega('rg','cedluladeidentidade'),
+    rgOrgaoUf: pega('rgorgaouf','orgaoemissor'), rgDataEmissao: pega('rgdataemissao'),
+    ctps: pega('ctps'), ctpsSerie: pega('ctpsserie','serie'),
+    dataNascimento: pega('datanascimento','datadenascimento'), estadoCivil: pega('estadocivil'),
+    endereco: pega('endereco','residencia'), dataAdmissao: pega('dataadmissao','datadeadmissao'),
+    cargo: pega('cargo','funcao'), salario: pega('salario'),
+    empregadorNome: pega('empregador','empregadornome'), empregadorCnpj: pega('cnpj','empregadorcnpj')
+  };
+}
+function polExtrairCamposFichaJSON(obj){
+  if(Array.isArray(obj)) obj = obj[0] || {};
+  obj = obj || {};
+  const pega = (...chaves)=>{ for(const c of chaves){ if(obj[c]!=null && String(obj[c]).trim()) return String(obj[c]).trim(); } return ''; };
+  return {
+    nomeCompleto: pega('nomeCompleto','nome'), cpf: pega('cpf'), rg: pega('rg'),
+    rgOrgaoUf: pega('rgOrgaoUf'), rgDataEmissao: pega('rgDataEmissao'),
+    ctps: pega('ctps'), ctpsSerie: pega('ctpsSerie','serie'),
+    dataNascimento: pega('dataNascimento'), estadoCivil: pega('estadoCivil'),
+    endereco: pega('endereco'), dataAdmissao: pega('dataAdmissao'),
+    cargo: pega('cargo'), salario: pega('salario'),
+    empregadorNome: pega('empregadorNome'), empregadorCnpj: pega('empregadorCnpj')
+  };
+}
+async function polExtrairCamposFichaImagem(file){
+  const ok = await withTimeout(window.__tesseractReady, 8000, false);
+  if(!ok || typeof Tesseract === 'undefined') throw new Error('Biblioteca de OCR não carregou (rede/proxy bloqueado). Preencha os campos manualmente abaixo.');
+  const resultado = await Tesseract.recognize(file, 'por');
+  const texto = (resultado && resultado.data && resultado.data.text) || '';
+  if(!texto.trim()) throw new Error('Não foi possível reconhecer texto na imagem. Preencha os campos manualmente.');
+  const campos = polExtrairCamposFichaTexto(texto);
+  campos._textoBruto = texto;
+  campos._ocrAproximado = true;
+  return campos;
+}
+/* Mescla o resultado posicional (PDF) com o fallback textual, preenchendo
+   só os campos que ficaram vazios — maximiza o aproveitamento sem
+   descartar o que a extração mais precisa já encontrou. */
+function polMesclarExtracoes(principal, fallback){
+  const out = Object.assign({}, principal);
+  Object.keys(fallback||{}).forEach(k=>{ if(k.startsWith('_')) return; if(!out[k] && fallback[k]) out[k] = fallback[k]; });
+  return out;
+}
+
+/* ------------------------------------------------------------------
+   UPLOAD DA FICHA — wiring do input de arquivo
+   ------------------------------------------------------------------ */
+function polExibirCamposExtraidos(campos){
+  const mapa = {nomeCompleto:'polExtNome', cpf:'polExtCpf', rg:'polExtRg', rgOrgaoUf:'polExtRgOrgao', rgDataEmissao:'polExtRgData',
+    ctps:'polExtCtps', ctpsSerie:'polExtCtpsSerie', dataNascimento:'polExtNascimento', estadoCivil:'polExtEstadoCivil',
+    endereco:'polExtEndereco', dataAdmissao:'polExtAdmissao', cargo:'polExtCargo', salario:'polExtSalario',
+    empregadorNome:'polExtEmpregadorNome', empregadorCnpj:'polExtEmpregadorCnpj'};
+  Object.keys(mapa).forEach(k=>{ const el = $(mapa[k]); if(el) el.value = campos[k]||''; });
+  $('polExtAreaRevisao').classList.remove('hidden');
+  const aviso = $('polExtAviso');
+  if(campos._ocrAproximado){ aviso.textContent = '⚠️ Extração por OCR de imagem — aproximada. Revise TODOS os campos antes de usar.'; aviso.classList.remove('hidden'); }
+  else { aviso.classList.add('hidden'); }
+}
+function polLerCamposExtraidosDoFormulario(){
+  const mapa = {nomeCompleto:'polExtNome', cpf:'polExtCpf', rg:'polExtRg', rgOrgaoUf:'polExtRgOrgao', rgDataEmissao:'polExtRgData',
+    ctps:'polExtCtps', ctpsSerie:'polExtCtpsSerie', dataNascimento:'polExtNascimento', estadoCivil:'polExtEstadoCivil',
+    endereco:'polExtEndereco', dataAdmissao:'polExtAdmissao', cargo:'polExtCargo', salario:'polExtSalario',
+    empregadorNome:'polExtEmpregadorNome', empregadorCnpj:'polExtEmpregadorCnpj'};
+  const out = {};
+  Object.keys(mapa).forEach(k=>{ const el = $(mapa[k]); out[k] = el? el.value.trim() : ''; });
+  return out;
+}
+function wirePoliticasUploadFicha(){
+  const input = $('polFichaArquivo'); if(!input) return;
+  input.addEventListener('change', async e=>{
+    const file = e.target.files[0]; if(!file) return;
+    const nome = file.name.toLowerCase();
+    const status = $('polFichaStatus');
+    status.textContent = '⏳ Lendo arquivo...'; status.className = 'hint';
+    try{
+      let campos = {};
+      if(nome.endsWith('.pdf')){
+        const posicional = await polExtrairCamposFichaPDF(file);
+        const textual = polExtrairCamposFichaTexto(posicional._textoBruto||'');
+        campos = polMesclarExtracoes(posicional, textual);
+      } else if(nome.endsWith('.txt')){
+        campos = polExtrairCamposFichaTexto(await file.text());
+      } else if(nome.endsWith('.csv')){
+        campos = polExtrairCamposFichaCSV(parseCSVText(await file.text()));
+      } else if(nome.endsWith('.json')){
+        campos = polExtrairCamposFichaJSON(JSON.parse(await file.text()));
+      } else if(nome.endsWith('.png') || nome.endsWith('.jpg') || nome.endsWith('.jpeg')){
+        campos = await polExtrairCamposFichaImagem(file);
+      } else {
+        throw new Error('Formato não suportado. Envie .pdf, .png, .jpg, .jpeg, .txt, .csv ou .json.');
+      }
+      polColaboradorExtraidoPendente = campos;
+      polExibirCamposExtraidos(campos);
+      status.textContent = '✅ Dados extraídos — revise os campos abaixo antes de usar.';
+      status.className = 'hint';
+    }catch(err){
+      status.textContent = '❌ ' + err.message;
+      status.className = 'hint';
+      $('polExtAreaRevisao').classList.remove('hidden');
+      polExibirCamposExtraidos({});
+    }
+    input.value = '';
+  });
+}
+/* "Usar Estes Dados" — grava/atualiza o colaborador (por matrícula, se um
+   já estiver selecionado; caso contrário tenta casar por CPF/Nome com a
+   base, e se não achar, cria um colaborador AVULSO com matrícula
+   sintética) e já seleciona o documento no gerador. */
+function polUsarDadosExtraidos(){
+  const campos = polLerCamposExtraidosDoFormulario();
+  if(!campos.nomeCompleto){ alert('Informe ao menos o Nome Completo antes de usar estes dados.'); return; }
+  let matricula = $('polColaboradorSelect').value;
+  if(!matricula){
+    // Casa por CPF (contra os dados pessoais já complementados de qualquer
+    // colaborador, já que rawData em si não tem CPF) ou, na falta disso,
+    // por Nome contra a base principal — nunca duplica um colaborador já
+    // existente só porque a ficha foi enviada sem selecioná-lo antes.
+    const porCpf = campos.cpf && Object.keys(polDadosPessoais).find(mat=> polDadosPessoais[mat].cpf && polNormTxt(polDadosPessoais[mat].cpf)===polNormTxt(campos.cpf));
+    const porNome = rawData.find(e=> polNormTxt(e.Nome)===polNormTxt(campos.nomeCompleto));
+    matricula = porCpf || (porNome && porNome.Matricula) || ('AVULSO_'+cryptoId());
+  }
+  const avulso = !rawData.some(e=>e.Matricula===matricula);
+  polDadosPessoais[matricula] = Object.assign({}, polDadosPessoais[matricula]||{}, campos, {avulso, atualizadoEm:new Date().toISOString()});
+  salvarPolDadosPessoaisLocal();
+  salvarPolDadosPessoaisNaPlanilha(matricula);
+  registrarLogAuditoria('Políticas e Termos: dados pessoais atualizados a partir de ficha enviada — '+campos.nomeCompleto);
+  popularPolColaboradorSelect();
+  $('polColaboradorSelect').value = matricula;
+  onPolColaboradorChange();
+  $('polFichaStatus').textContent = '✅ Colaborador '+(avulso?'criado (avulso)':'atualizado')+' e selecionado no gerador abaixo.';
+  $('polExtAreaRevisao').classList.add('hidden');
+}
+
+/* ------------------------------------------------------------------
+   SELETORES PRINCIPAIS — Colaborador / Documento / Mês de Referência
+   ------------------------------------------------------------------ */
+function popularPolColaboradorSelect(){
+  const sel = $('polColaboradorSelect'); if(!sel) return;
+  const cur = sel.value;
+  const lista = polColaboradoresDisponiveis();
+  sel.innerHTML = '<option value="">— Selecionar colaborador —</option>' +
+    lista.map(c=>`<option value="${escapeHtml(c.matricula)}">${escapeHtml(c.nome)}${c.cargo?(' — '+escapeHtml(c.cargo)):''}${c.avulso?' (avulso)':''}</option>`).join('');
+  if(cur && lista.some(c=>c.matricula===cur)) sel.value = cur;
+}
+function popularPolDocumentoSelect(){
+  const sel = $('polDocumentoSelect'); if(!sel) return;
+  const cur = sel.value;
+  const porCategoria = {};
+  polTemplates.forEach(t=>{ (porCategoria[t.categoria||'Outros'] = porCategoria[t.categoria||'Outros']||[]).push(t); });
+  sel.innerHTML = '<option value="">— Selecionar documento —</option>' +
+    Object.keys(porCategoria).sort((a,b)=>a.localeCompare(b,'pt-BR')).map(cat=>
+      `<optgroup label="${escapeHtml(cat)}">${porCategoria[cat].map(t=>`<option value="${escapeHtml(t.id)}">${escapeHtml(t.titulo)}</option>`).join('')}</optgroup>`
+    ).join('');
+  if(cur && polTemplates.some(t=>t.id===cur)) sel.value = cur;
+}
+function popularPolEmpresaSelects(){
+  ['polEmpresaConfigSelect'].forEach(id=>{
+    const sel = $(id); if(!sel) return;
+    const cur = sel.value;
+    sel.innerHTML = EMPRESAS.map(e=>`<option value="${escapeHtml(e)}">${escapeHtml(e)}</option>`).join('');
+    if(cur) sel.value = cur; else sel.value = EMPRESAS[0];
+  });
+}
+function onPolColaboradorChange(){
+  const mat = $('polColaboradorSelect').value;
+  if(mat){
+    const c = polObterColaboradorMerged(mat);
+    $('polCidadeUf').value = POL_CIDADE_POR_UNIDADE[c.unidade] || $('polCidadeUf').value || '';
+  }
+  polRegistroAtualId = null; // trocar de colaborador sempre inicia um novo documento
+  renderPolCamposExtrasForm();
+  atualizarPolPreview();
+}
+function renderPolCamposExtrasForm(){
+  const tplId = $('polDocumentoSelect').value;
+  const tpl = polTemplates.find(t=>t.id===tplId);
+  const host = $('polCamposExtrasHost');
+  if(!tpl || !tpl.camposExtras || !tpl.camposExtras.length){ host.innerHTML = ''; host.classList.add('hidden'); }
+  else{
+    host.classList.remove('hidden');
+    host.innerHTML = tpl.camposExtras.map(c=>`
+      <div class="form-field">
+        <label>${escapeHtml(c.rotulo)}</label>
+        <input type="text" class="pol-campo-extra" data-chave="${escapeHtml(c.chave)}" value="${escapeHtml(c.padrao||'')}">
+      </div>`).join('');
+  }
+  const mostrarEpi = tplId==='pol_epi_ficha';
+  $('polEpiItensCard').classList.toggle('hidden', !mostrarEpi);
+  if(mostrarEpi && !polEpiItensAtuais.length) polEpiItensAtuais = [{descricao:'',ca:'',entrega:'',devolucao:''}];
+  if(mostrarEpi) renderPolEpiItensTabela();
+}
+function lerPolCamposExtrasDoFormulario(){
+  const out = {};
+  document.querySelectorAll('#polCamposExtrasHost .pol-campo-extra').forEach(inp=>{ out[inp.dataset.chave] = inp.value; });
+  return out;
+}
+function renderPolEpiItensTabela(){
+  $('polEpiItensTbody').innerHTML = polEpiItensAtuais.map((it,i)=>`
+    <tr>
+      <td><input type="text" class="pol-epi-campo" data-i="${i}" data-campo="descricao" value="${escapeHtml(it.descricao)}" placeholder="Ex.: Luva de raspa"></td>
+      <td style="width:100px;"><input type="text" class="pol-epi-campo" data-i="${i}" data-campo="ca" value="${escapeHtml(it.ca)}"></td>
+      <td style="width:120px;"><input type="date" class="pol-epi-campo" data-i="${i}" data-campo="entrega" value="${escapeHtml(it.entrega)}"></td>
+      <td style="width:120px;"><input type="date" class="pol-epi-campo" data-i="${i}" data-campo="devolucao" value="${escapeHtml(it.devolucao)}"></td>
+      <td style="width:60px;"><button class="btn btn-sm btn-danger no-print" data-epi-remover="${i}" type="button">🗑️</button></td>
+    </tr>`).join('');
+}
+function wirePolEpiItensTabela(){
+  $('btnPolEpiAddLinha').addEventListener('click', ()=>{ polEpiItensAtuais.push({descricao:'',ca:'',entrega:'',devolucao:''}); renderPolEpiItensTabela(); });
+  $('polEpiItensTbody').addEventListener('input', e=>{
+    const t = e.target; if(!t.classList.contains('pol-epi-campo')) return;
+    polEpiItensAtuais[Number(t.dataset.i)][t.dataset.campo] = t.value;
+    atualizarPolPreview();
+  });
+  $('polEpiItensTbody').addEventListener('click', e=>{
+    const btn = e.target.closest('button[data-epi-remover]'); if(!btn) return;
+    polEpiItensAtuais.splice(Number(btn.dataset.epiRemover),1); renderPolEpiItensTabela(); atualizarPolPreview();
+  });
+}
+function polEpiTabelaLinhasTexto(){
+  return polEpiItensAtuais.filter(it=>it.descricao.trim()).map(it=>
+    `${it.descricao}  |  CA ${it.ca||'—'}  |  Entrega: ${it.entrega?fmtDateBR(it.entrega):'—'}  |  Devolução: ${it.devolucao?fmtDateBR(it.devolucao):'—'}  |  Assinatura: __________________`
+  ).join('\n') || '(nenhum EPI adicionado)';
+}
+
+/* ------------------------------------------------------------------
+   RENDERIZAÇÃO DO TEMPLATE — substitui {{placeholders}} pelo contexto
+   atual (empregadora + colaborador + mês de referência + campos extras).
+   ------------------------------------------------------------------ */
+function montarContextoPolDocumento(){
+  const mat = $('polColaboradorSelect').value;
+  const c = mat ? polObterColaboradorMerged(mat) : null;
+  const empresaChave = (c && c.empresa) || $('polEmpresaConfigSelect').value || EMPRESAS[0];
+  const emp = polEmpregadoras[empresaChave] || {};
+  const mesRef = $('polMesReferencia').value;
+  const mesRefLabel = mesRef ? formatarMesReferencia(mesRef) : '';
+  const ctx = {
+    EMPRESA_NOME: emp.nome || empresaChave || '',
+    EMPRESA_CNPJ: emp.cnpj || '',
+    EMPRESA_ENDERECO: emp.endereco || '',
+    EMPRESA_REPRESENTANTE: emp.representante || '',
+    EMPRESA_REPRESENTANTE_RG: emp.representanteRg || '',
+    EMPRESA_REPRESENTANTE_CPF: emp.representanteCpf || '',
+    COLABORADOR_NOME: c ? (c.nome||'').toUpperCase() : '{{COLABORADOR_NOME}}',
+    COLABORADOR_CARGO: (c && c.cargo) || '',
+    COLABORADOR_CPF: (c && c.cpf) || '',
+    COLABORADOR_RG: (c && c.rg) || '',
+    COLABORADOR_CTPS: (c && c.ctps) || '',
+    COLABORADOR_CTPS_SERIE: (c && c.ctpsSerie) || '',
+    COLABORADOR_NASCIMENTO: (c && c.dataNascimento) ? fmtDateBR(c.dataNascimento) : '',
+    COLABORADOR_ESTADO_CIVIL: ((c && c.estadoCivil) || '').toLowerCase(),
+    COLABORADOR_ENDERECO: (c && c.endereco) || '',
+    COLABORADOR_ADMISSAO: (c && c.dataAdmissaoISO) ? fmtDateBR(c.dataAdmissaoISO) : '',
+    COLABORADOR_SALARIO: (c && c.salario!=null && c.salario!=='') ? (typeof c.salario==='number'? fmtBRL(c.salario) : c.salario) : '',
+    COLABORADOR_UNIDADE: (c && c.unidade) ? labelUnidadeAmigavel(c.unidade) : '',
+    CIDADE_UF: $('polCidadeUf').value || '',
+    DATA_EXTENSO: polDataExtenso(new Date()),
+    DATA_CURTA: fmtDateBR(fmtDateISO(new Date())),
+    MES_REFERENCIA_LABEL: mesRefLabel,
+    EPI_TABELA_LINHAS: polEpiTabelaLinhasTexto()
+  };
+  Object.assign(ctx, lerPolCamposExtrasDoFormulario());
+  return ctx;
+}
+function renderizarTextoTemplate(corpo, ctx){
+  return String(corpo||'').replace(/\{\{(\w+)\}\}/g, (m,k)=> (ctx[k]!=null ? ctx[k] : m));
+}
+function atualizarPolPreview(){
+  const tplId = $('polDocumentoSelect').value;
+  const tpl = polTemplates.find(t=>t.id===tplId);
+  const area = $('polPreviewTexto');
+  if(!tpl){ area.value = 'Selecione um Colaborador e um Documento para visualizar o texto do termo.'; return; }
+  const ctx = montarContextoPolDocumento();
+  area.value = renderizarTextoTemplate(tpl.corpo, ctx);
+}
+
+/* ------------------------------------------------------------------
+   CONTROLE MENSAL — Gerar/Atualizar, Assinar, Imprimir, Copiar
+   ------------------------------------------------------------------ */
+const POL_STATUS_INFO = {
+  gerado:   {label:'🟡 Gerado / Aguardando Assinatura', badge:'warning'},
+  assinado: {label:'🟢 Assinado', badge:'good'},
+  impresso: {label:'🔵 Impresso', badge:'neutral'}
+};
+function polValidarSelecaoBasica(){
+  const mat = $('polColaboradorSelect').value;
+  const tplId = $('polDocumentoSelect').value;
+  if(!mat){ alert('Selecione um colaborador.'); return null; }
+  if(!tplId){ alert('Selecione um documento/termo.'); return null; }
+  return {mat, tplId};
+}
+async function polGerarOuAtualizarDocumento(){
+  const sel = polValidarSelecaoBasica(); if(!sel) return;
+  const tpl = polTemplates.find(t=>t.id===sel.tplId);
+  const c = polObterColaboradorMerged(sel.mat);
+  const agora = new Date().toISOString();
+  let reg = polRegistroAtualId ? polRegistros.find(r=>r.id===polRegistroAtualId) : null;
+  if(!reg){
+    reg = polRegistros.find(r=> !r.excluido && r.matricula===sel.mat && r.templateId===sel.tplId && r.mesReferencia===$('polMesReferencia').value);
+  }
+  const novo = !reg;
+  if(!reg){
+    reg = {id:'pol_reg_'+Date.now().toString(36)+Math.random().toString(36).slice(2,8), matricula:sel.mat, criadoEm:agora, status:'gerado', assinaturaDataUrl:'', assinaturaNome:'', assinadoEm:'', impressoEm:'', excluido:false};
+    polRegistros.push(reg);
+  }
+  reg.colaborador = c.nome; reg.templateId = tpl.id; reg.templateTitulo = tpl.titulo;
+  reg.mesReferencia = $('polMesReferencia').value; reg.cidadeUf = $('polCidadeUf').value;
+  reg.textoGerado = $('polPreviewTexto').value;
+  reg.camposExtras = lerPolCamposExtrasDoFormulario();
+  reg.epiItens = tpl.id==='pol_epi_ficha' ? JSON.parse(JSON.stringify(polEpiItensAtuais)) : [];
+  if(reg.status!=='assinado') reg.status = 'gerado';
+  reg.geradoEm = agora; reg.atualizadoEm = agora;
+  polRegistroAtualId = reg.id;
+  salvarPolRegistrosLocal();
+  renderPoliticasTermosTab();
+  registrarLogAuditoria((novo?'Documento gerado — ':'Documento atualizado — ')+tpl.titulo+' / '+c.nome);
+  await salvarPolRegistroNaPlanilha(reg);
+}
+function polObterRegistroAtualOuAvisar(){
+  if(!polRegistroAtualId){ alert('Gere o documento primeiro (botão "Gerar/Atualizar Documento").'); return null; }
+  const reg = polRegistros.find(r=>r.id===polRegistroAtualId);
+  if(!reg){ alert('Documento não encontrado — gere novamente.'); return null; }
+  return reg;
+}
+function polRegistrarAssinatura(){
+  const reg = polObterRegistroAtualOuAvisar(); if(!reg) return;
+  if(!confirm('Confirma marcar "'+reg.templateTitulo+'" / '+reg.colaborador+' como Assinado? (assinatura coletada fisicamente no documento impresso)')) return;
+  const agora = new Date().toISOString();
+  reg.status = 'assinado';
+  reg.assinaturaNome = reg.colaborador;
+  reg.assinadoEm = agora; reg.atualizadoEm = agora;
+  salvarPolRegistrosLocal();
+  renderPoliticasTermosTab();
+  registrarLogAuditoria('Assinatura registrada — '+reg.templateTitulo+' / '+reg.colaborador);
+  salvarPolRegistroNaPlanilha(reg);
+}
+function polImprimirDocumentoAtual(){
+  const tplId = $('polDocumentoSelect').value;
+  const tpl = polTemplates.find(t=>t.id===tplId);
+  if(!tpl){ alert('Selecione um documento para imprimir.'); return; }
+  const texto = $('polPreviewTexto').value;
+  const html = `
+    <div class="pol-print-header">
+      <div class="pol-print-title">${escapeHtml(tpl.titulo)}</div>
+      <div class="pol-print-sub">GRUPO BRASMETAL</div>
+    </div>
+    <div class="pol-print-corpo">${escapeHtml(texto)}</div>
+    <div class="pol-print-footer">GRUPO BRASMETAL — ${escapeHtml(tpl.titulo)}</div>
+  `;
+  $('polPrintRoot').innerHTML = html;
+  document.body.classList.add('printing-politicas-only');
+  window.print();
+  document.body.classList.remove('printing-politicas-only');
+  $('polPrintRoot').innerHTML = '';
+  const reg = polRegistroAtualId ? polRegistros.find(r=>r.id===polRegistroAtualId) : null;
+  if(reg){
+    reg.impressoEm = new Date().toISOString(); reg.atualizadoEm = reg.impressoEm;
+    if(reg.status==='gerado') reg.status = 'impresso';
+    salvarPolRegistrosLocal(); renderPoliticasTermosTab(); salvarPolRegistroNaPlanilha(reg);
+  }
+  registrarLogAuditoria('Impressão/PDF — '+tpl.titulo);
+}
+function polCopiarTextoAtual(){ copyToClipboard($('polPreviewTexto').value); }
+
+/* ------------------------------------------------------------------
+   DADOS DA EMPREGADORA (config por Empresa)
+   ------------------------------------------------------------------ */
+function onPolEmpresaConfigChange(){
+  const chave = $('polEmpresaConfigSelect').value;
+  const emp = polEmpregadoras[chave] || {};
+  $('polEmpNome').value = emp.nome||''; $('polEmpCnpj').value = emp.cnpj||''; $('polEmpEndereco').value = emp.endereco||'';
+  $('polEmpRepresentante').value = emp.representante||''; $('polEmpRepresentanteRg').value = emp.representanteRg||'';
+  $('polEmpRepresentanteCpf').value = emp.representanteCpf||'';
+}
+function salvarPolEmpregadoraConfig(){
+  const chave = $('polEmpresaConfigSelect').value;
+  polEmpregadoras[chave] = {
+    nome: $('polEmpNome').value.trim(), cnpj: $('polEmpCnpj').value.trim(), endereco: $('polEmpEndereco').value.trim(),
+    representante: $('polEmpRepresentante').value.trim(), representanteRg: $('polEmpRepresentanteRg').value.trim(),
+    representanteCpf: $('polEmpRepresentanteCpf').value.trim()
+  };
+  salvarPolEmpregadorasLocal();
+  registrarLogAuditoria('Políticas e Termos: dados da empregadora atualizados — '+chave);
+  atualizarPolPreview();
+  alert('Dados da empregadora salvos para "'+chave+'".');
+}
+
+/* ------------------------------------------------------------------
+   CATÁLOGO DE TEMPLATES — edição / novo / excluir (localStorage)
+   ------------------------------------------------------------------ */
+function renderPolCatalogoLista(){
+  $('polCatalogoTbody').innerHTML = polTemplates.map(t=>{
+    const padrao = POL_TEMPLATES_PADRAO.some(p=>p.id===t.id);
+    return `<tr>
+      <td>${escapeHtml(t.categoria||'—')}</td>
+      <td>${escapeHtml(t.titulo)}</td>
+      <td>${padrao?'<span class="badge neutral">Padrão</span>':'<span class="badge good">Customizado</span>'}</td>
+      <td>
+        <div class="epi-actions no-print">
+          <button class="btn btn-sm btn-ghost" data-poltplact="editar" data-id="${escapeHtml(t.id)}" type="button">✏️ Editar</button>
+          <button class="btn btn-sm btn-outline" data-poltplact="duplicar" data-id="${escapeHtml(t.id)}" type="button">📄 Duplicar</button>
+          ${padrao?'':'<button class="btn btn-sm btn-danger" data-poltplact="excluir" data-id="'+escapeHtml(t.id)+'" type="button">🗑️ Excluir</button>'}
+        </div>
+      </td>
+    </tr>`;
+  }).join('');
+}
+function abrirPolTemplateModal(id){
+  const tpl = id ? polTemplates.find(t=>t.id===id) : {id:'', categoria:'Outros', titulo:'', camposExtras:[], corpo:''};
+  $('polTplModalId').value = tpl.id || '';
+  $('polTplModalTitulo').value = tpl.titulo || '';
+  $('polTplModalCategoria').value = tpl.categoria || 'Outros';
+  $('polTplModalCorpo').value = tpl.corpo || '';
+  $('polTplModalOverlay').classList.remove('hidden');
+}
+function fecharPolTemplateModal(){ $('polTplModalOverlay').classList.add('hidden'); }
+function salvarPolTemplateModal(){
+  const titulo = $('polTplModalTitulo').value.trim();
+  if(!titulo){ alert('Informe o título do documento.'); return; }
+  const idExistente = $('polTplModalId').value;
+  if(idExistente){
+    const tpl = polTemplates.find(t=>t.id===idExistente);
+    tpl.titulo = titulo; tpl.categoria = $('polTplModalCategoria').value.trim()||'Outros'; tpl.corpo = $('polTplModalCorpo').value;
+  } else {
+    polTemplates.push({id:'pol_custom_'+cryptoId(), categoria:$('polTplModalCategoria').value.trim()||'Outros', titulo, camposExtras:[], corpo:$('polTplModalCorpo').value});
+  }
+  salvarPolTemplatesLocal();
+  renderPolCatalogoLista(); popularPolDocumentoSelect();
+  registrarLogAuditoria('Políticas e Termos: catálogo de documentos atualizado — '+titulo);
+  fecharPolTemplateModal();
+}
+function excluirPolTemplate(id){
+  if(POL_TEMPLATES_PADRAO.some(p=>p.id===id)){ alert('Documentos do catálogo padrão não podem ser excluídos — você pode duplicá-los e editar a cópia.'); return; }
+  if(!confirm('Confirma excluir este documento do catálogo?')) return;
+  polTemplates = polTemplates.filter(t=>t.id!==id);
+  salvarPolTemplatesLocal(); renderPolCatalogoLista(); popularPolDocumentoSelect();
+}
+function duplicarPolTemplate(id){
+  const tpl = polTemplates.find(t=>t.id===id); if(!tpl) return;
+  const copia = JSON.parse(JSON.stringify(tpl));
+  copia.id = 'pol_custom_'+cryptoId(); copia.titulo = tpl.titulo+' (cópia)';
+  polTemplates.push(copia);
+  salvarPolTemplatesLocal(); renderPolCatalogoLista(); popularPolDocumentoSelect();
+}
+
+/* ------------------------------------------------------------------
+   TABELA DE CONTROLE MENSAL — filtros + render
+   ------------------------------------------------------------------ */
+let polFiltrosControle = {mesReferencia:'', colaborador:'', documento:'', status:'todos'};
+function popularPolFiltroDocumento(){
+  const sel = $('polFiltroDocumento'); if(!sel) return;
+  const cur = sel.value;
+  sel.innerHTML = '<option value="">Todos os Documentos</option>' + polTemplates.map(t=>`<option value="${escapeHtml(t.id)}">${escapeHtml(t.titulo)}</option>`).join('');
+  if(cur) sel.value = cur;
+}
+function getPolRegistrosFiltrados(){
+  return polRegistros.filter(r=>{
+    if(r.excluido) return false;
+    if(polFiltrosControle.mesReferencia && r.mesReferencia!==polFiltrosControle.mesReferencia) return false;
+    if(polFiltrosControle.documento && r.templateId!==polFiltrosControle.documento) return false;
+    if(polFiltrosControle.status!=='todos' && r.status!==polFiltrosControle.status) return false;
+    if(polFiltrosControle.colaborador.trim() && !polNormTxt(r.colaborador).includes(polNormTxt(polFiltrosControle.colaborador))) return false;
+    return true;
+  }).sort((a,b)=> (b.atualizadoEm||'').localeCompare(a.atualizadoEm||''));
+}
+function linhaPolControleHtml(r){
+  const info = POL_STATUS_INFO[r.status] || POL_STATUS_INFO.gerado;
+  return `<tr>
+    <td>${escapeHtml(r.colaborador)}</td>
+    <td>${escapeHtml(r.templateTitulo)}</td>
+    <td>${r.mesReferencia?escapeHtml(formatarMesReferencia(r.mesReferencia)):'—'}</td>
+    <td><span class="badge ${info.badge}">${info.label}</span></td>
+    <td>${r.assinadoEm? fmtDateBR(r.assinadoEm.slice(0,10)) : '—'}</td>
+    <td>
+      <div class="epi-actions no-print">
+        <button class="btn btn-sm btn-ghost" data-polregact="abrir" data-id="${escapeHtml(r.id)}" type="button">👁️ Abrir</button>
+        <button class="btn btn-sm btn-danger" data-polregact="excluir" data-id="${escapeHtml(r.id)}" type="button">🗑️</button>
+      </div>
+    </td>
+  </tr>`;
+}
+function renderPoliticasTermosTab(){
+  popularPolColaboradorSelect(); popularPolDocumentoSelect(); popularPolEmpresaSelects(); popularPolFiltroDocumento();
+  renderPolCatalogoLista();
+  const linhas = getPolRegistrosFiltrados();
+  $('polControleTbody').innerHTML = linhas.map(linhaPolControleHtml).join('') || '<tr><td colspan="6" class="hint">Nenhum documento gerado para os filtros atuais.</td></tr>';
+  $('polControleCountInfo').textContent = `${linhas.length} documento(s) no filtro atual.`;
+}
+function abrirPolRegistroExistente(id){
+  const reg = polRegistros.find(r=>r.id===id); if(!reg) return;
+  popularPolColaboradorSelect(); popularPolDocumentoSelect();
+  $('polColaboradorSelect').value = reg.matricula;
+  $('polDocumentoSelect').value = reg.templateId;
+  $('polMesReferencia').value = reg.mesReferencia||'';
+  $('polCidadeUf').value = reg.cidadeUf||'';
+  polEpiItensAtuais = reg.epiItens && reg.epiItens.length ? JSON.parse(JSON.stringify(reg.epiItens)) : [];
+  renderPolCamposExtrasForm();
+  Object.keys(reg.camposExtras||{}).forEach(k=>{ const el = document.querySelector('#polCamposExtrasHost .pol-campo-extra[data-chave="'+k+'"]'); if(el) el.value = reg.camposExtras[k]; });
+  polRegistroAtualId = reg.id;
+  $('polPreviewTexto').value = reg.textoGerado || '';
+  $('polPreviewCard').scrollIntoView({behavior:'smooth', block:'start'});
+}
+function excluirPolRegistro(id){
+  const reg = polRegistros.find(r=>r.id===id); if(!reg) return;
+  if(!confirm('Confirma excluir este documento do controle mensal? (não desfaz uma assinatura já coletada em papel)')) return;
+  reg.excluido = true; reg.atualizadoEm = new Date().toISOString();
+  salvarPolRegistrosLocal(); renderPoliticasTermosTab();
+  registrarLogAuditoria('Políticas e Termos: documento excluído do controle — '+reg.templateTitulo+' / '+reg.colaborador);
+  salvarPolRegistroNaPlanilha(reg);
+}
+/* "Limpar Colaborador/Documento" — reseta o Gerador de Documento para um
+   estado em branco, sem afetar o catálogo, a empregadora ou o controle
+   mensal já salvo. Sempre inicia um novo documento (polRegistroAtualId). */
+function polLimparSelecaoDocumento(){
+  $('polColaboradorSelect').value = '';
+  $('polDocumentoSelect').value = '';
+  $('polMesReferencia').value = '';
+  $('polCidadeUf').value = '';
+  polEpiItensAtuais = [];
+  polRegistroAtualId = null;
+  polColaboradorExtraidoPendente = null;
+  renderPolCamposExtrasForm();
+  atualizarPolPreview();
+}
+
+/* ------------------------------------------------------------------
+   WIRING DE EVENTOS
+   ------------------------------------------------------------------ */
+function wirePoliticasTermosEvents(){
+  wirePoliticasUploadFicha();
+  wirePolEpiItensTabela();
+  $('btnPolUsarDadosExtraidos').addEventListener('click', polUsarDadosExtraidos);
+  $('btnPolLimparSelecao').addEventListener('click', polLimparSelecaoDocumento);
+
+  $('polColaboradorSelect').addEventListener('change', onPolColaboradorChange);
+  $('polDocumentoSelect').addEventListener('change', ()=>{ polRegistroAtualId = null; renderPolCamposExtrasForm(); atualizarPolPreview(); });
+  $('polMesReferencia').addEventListener('change', atualizarPolPreview);
+  $('polCidadeUf').addEventListener('input', atualizarPolPreview);
+  $('polCamposExtrasHost').addEventListener('input', atualizarPolPreview);
+  $('polPreviewTexto').addEventListener('input', ()=>{ /* edição manual livre do texto antes de gerar/imprimir */ });
+
+  $('btnPolGerarDocumento').addEventListener('click', polGerarOuAtualizarDocumento);
+  $('btnPolRegistrarAssinatura').addEventListener('click', polRegistrarAssinatura);
+  $('btnPolImprimir').addEventListener('click', polImprimirDocumentoAtual);
+  $('btnPolCopiarTexto').addEventListener('click', polCopiarTextoAtual);
+
+  $('polEmpresaConfigSelect').addEventListener('change', onPolEmpresaConfigChange);
+  $('btnPolSalvarEmpregadora').addEventListener('click', salvarPolEmpregadoraConfig);
+
+  $('btnPolNovoTemplate').addEventListener('click', ()=> abrirPolTemplateModal(null));
+  $('btnPolTplFechar').addEventListener('click', fecharPolTemplateModal);
+  $('polTplModalOverlay').addEventListener('click', e=>{ if(e.target===$('polTplModalOverlay')) fecharPolTemplateModal(); });
+  $('btnPolTplSalvar').addEventListener('click', salvarPolTemplateModal);
+  $('polCatalogoTbody').addEventListener('click', e=>{
+    const btn = e.target.closest('button[data-poltplact]'); if(!btn) return;
+    const id = btn.dataset.id;
+    if(btn.dataset.poltplact==='editar') abrirPolTemplateModal(id);
+    else if(btn.dataset.poltplact==='duplicar') duplicarPolTemplate(id);
+    else if(btn.dataset.poltplact==='excluir') excluirPolTemplate(id);
+  });
+
+  $('polFiltroMesReferencia').addEventListener('change', ()=>{ polFiltrosControle.mesReferencia = $('polFiltroMesReferencia').value; renderPoliticasTermosTab(); });
+  $('polFiltroColaborador').addEventListener('input', ()=>{ polFiltrosControle.colaborador = $('polFiltroColaborador').value; renderPoliticasTermosTab(); });
+  $('polFiltroDocumento').addEventListener('change', ()=>{ polFiltrosControle.documento = $('polFiltroDocumento').value; renderPoliticasTermosTab(); });
+  $('polFiltroStatus').addEventListener('change', ()=>{ polFiltrosControle.status = $('polFiltroStatus').value; renderPoliticasTermosTab(); });
+  $('polControleTbody').addEventListener('click', e=>{
+    const btn = e.target.closest('button[data-polregact]'); if(!btn) return;
+    if(btn.dataset.polregact==='abrir') abrirPolRegistroExistente(btn.dataset.id);
+    else if(btn.dataset.polregact==='excluir') excluirPolRegistro(btn.dataset.id);
+  });
+
+  onPolEmpresaConfigChange();
+  atualizarPolPreview();
 }
 
 // Verificação segura: só inicializa gráficos Chart.js se a biblioteca de fato
