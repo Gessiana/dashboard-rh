@@ -14439,6 +14439,35 @@ function polUsarDadosExtraidos(){
   const campos = polLerCamposExtraidosDoFormulario();
   if(!campos.nomeCompleto){ alert('Informe ao menos o Nome Completo antes de usar estes dados.'); return; }
   let matricula = $('polColaboradorSelect').value;
+
+  if(matricula){
+    // Já havia um colaborador selecionado no Gerador de Documento ANTES do
+    // upload da ficha — inclusive por ter ficado selecionado de uma consulta
+    // anterior, sem relação com a ficha agora enviada. Sem esta checagem, a
+    // ficha de admissão de uma pessoa NOVA era gravada por engano em cima do
+    // cadastro de quem já estava selecionado, misturando os dados de duas
+    // pessoas diferentes (ex.: nome/CPF de um colaborador novo sobrescrevendo
+    // o cadastro de outro já existente). Compara por CPF (ou, na ausência de
+    // CPF já cadastrado, por Nome) antes de aceitar a seleção prévia.
+    const existente = polObterColaboradorMerged(matricula);
+    const cpfExistente = existente.cpf ? polNormTxt(existente.cpf) : '';
+    const nomeExistente = existente.nome ? polNormTxt(existente.nome) : '';
+    const cpfNovo = campos.cpf ? polNormTxt(campos.cpf) : '';
+    const nomeNovo = polNormTxt(campos.nomeCompleto);
+    const divergeCpf = cpfExistente && cpfNovo && cpfExistente !== cpfNovo;
+    const divergeNome = !cpfExistente && nomeExistente && nomeNovo && nomeExistente !== nomeNovo;
+
+    if(divergeCpf || divergeNome){
+      const manterSelecionado = confirm(
+        '⚠️ Divergência: o colaborador selecionado no Gerador de Documento é "'+(existente.nome||matricula)+'", '+
+        'mas a ficha importada é de "'+campos.nomeCompleto+'"'+(campos.cpf? ' (CPF '+campos.cpf+')':'')+'.\n\n'+
+        'Clique OK para sobrescrever mesmo assim os dados de "'+(existente.nome||matricula)+'" com os desta ficha.\n'+
+        'Clique Cancelar para criar/localizar um cadastro separado para "'+campos.nomeCompleto+'" (recomendado).'
+      );
+      if(!manterSelecionado) matricula = '';
+    }
+  }
+
   if(!matricula){
     // Casa por CPF (contra os dados pessoais já complementados de qualquer
     // colaborador, já que rawData em si não tem CPF) ou, na falta disso,
